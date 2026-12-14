@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blot — Page Notes for AI Review</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f6f7f9;
+      color: #0f172a;
+      font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 56px 24px 80px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: #a3e635;
+      color: #0f172a;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font: 700 15px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+    }
+    h1 { margin: 0 0 12px; font-size: 32px; line-height: 1.15; letter-spacing: -0.03em; }
+    .lead { margin: 0 0 24px; color: #475569; font-size: 16px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 36px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .btn.primary { background: #a3e635; border-color: #84cc16; }
+    .btn.primary:hover { background: #84cc16; }
+    .btn:hover { background: #f1f5f9; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #dfe3ea;
+      border-radius: 11px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 6px; font-size: 15px; }
+    .card p { margin: 0; color: #5b667a; font-size: 13.5px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      background: #eef2f6;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    footer { margin-top: 40px; font-size: 13px; color: #64748b; display: flex; gap: 16px; }
+    footer a { color: #64748b; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="badge">
+      <span class="mark">C</span>
+      <strong>Blot</strong>
+    </div>
+    <h1>Page notes built for human ↔ AI review loops.</h1>
+    <p class="lead">
+      Drop high-contrast Acid Lime <code>C1</code> pins directly onto any webpage, dev server, or HTML mockup. Every note anchors semantically to the DOM element and syncs cleanly with your coding agent via Markdown, folder sync, or <code>blot mcp</code>.
+    </p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/cushmachine/blot#install-chrome-extension">Install Chrome Extension</a>
+      <a class="btn" href="https://github.com/cushmachine/blot">View on GitHub</a>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h2>Semantic DOM Anchors</h2>
+        <p>Captures active tab, nearest heading, shortest CSS selector, relative offset, visible text, and clipped HTML so agents never guess.</p>
+      </div>
+      <div class="card">
+        <h2>Built-in MCP Server</h2>
+        <p>Run <code>blot mcp</code> to give Claude Code, Cursor, Codex, and T3 Code direct read, reply, and resolve tools over sidecar notes.</p>
+      </div>
+      <div class="card">
+        <h2>Zero-Backend 1-Link Share</h2>
+        <p>Share an entire review round in one compressed <code>#hash</code> link. Notes stay client-side and never touch a server.</p>
+      </div>
+    </div>
+    <footer>
+      <a href="https://github.com/cushmachine/blot">GitHub</a>
+      <a href="https://github.com/cushmachine/blot/blob/main/PRIVACY.md">Privacy Policy</a>
+      <a href="https://github.com/cushmachine/blot/blob/main/LICENSE">MIT License</a>
+    </footer>
+  </main>
+</body>
+</html>

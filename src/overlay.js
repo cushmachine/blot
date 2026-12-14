@@ -58,7 +58,46 @@
 
   const pageKey = getPageKey();
   const storageKey = `blot:${pageKey}`;
+  const shareStorageKey = `blot:share:${pageKey}`;
+  const presetStorageKey = "blot:preset";
   const sidecarBase = getSidecarBaseName();
+  const SHARE_BASE_URL = "https://cushmachine.github.io/blot/s";
+
+  const COLOR_PRESETS = {
+    lime: {
+      label: "Acid Lime",
+      bg: "#a3e635",
+      hover: "#84cc16",
+      ink: "#0f172a",
+      ring: "#84cc16",
+      tint: "rgba(163, 230, 53, 0.16)"
+    },
+    amber: {
+      label: "Amber",
+      bg: "#fbbf24",
+      hover: "#f59e0b",
+      ink: "#0f172a",
+      ring: "#f59e0b",
+      tint: "rgba(251, 191, 36, 0.16)"
+    },
+    vermilion: {
+      label: "Vermilion",
+      bg: "#fb7185",
+      hover: "#f43f5e",
+      ink: "#ffffff",
+      ring: "#f43f5e",
+      tint: "rgba(244, 63, 94, 0.15)"
+    },
+    cobalt: {
+      label: "Cobalt",
+      bg: "#6366f1",
+      hover: "#4f46e5",
+      ink: "#ffffff",
+      ring: "#6366f1",
+      tint: "rgba(99, 102, 241, 0.15)"
+    }
+  };
+  const PRESET_ORDER = ["lime", "amber", "vermilion", "cobalt"];
 
   // Crisp 14x14 inline SVG icons
   const ICONS = {
@@ -66,6 +105,7 @@
     trash: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 4.2h10.4M6.2 4.2V2.9c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.4 4.2l.6 8.5c0 .5.4.9.9.9h4.2c.5 0 .9-.4.9-.9l.6-8.5"/></svg>`,
     close: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>`,
     copy: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="5.4" y="5.4" width="7.8" height="7.8" rx="1.5"/><path d="M3.8 10.6h-.6c-.8 0-1.4-.6-1.4-1.4V3.4C1.8 2.6 2.4 2 3.2 2h5.8c.8 0 1.4.6 1.4 1.4v.6"/></svg>`,
+    share: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 9.4l2.8-2.8"/><path d="M8.9 10.8l-1.5 1.5a2.4 2.4 0 0 1-3.4-3.4l1.5-1.5"/><path d="M7.1 5.2l1.5-1.5a2.4 2.4 0 0 1 3.4 3.4l-1.5 1.5"/></svg>`,
     paste: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9.8V2.6M5.2 5.4L8 2.6l2.8 2.8"/><path d="M3 11.4v1.2c0 .6.5 1 1 1h8c.5 0 1-.4 1-1v-1.2"/></svg>`,
     download: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.6v7.2M5.2 7L8 9.8 10.8 7"/><path d="M3 11.4v1.2c0 .6.5 1 1 1h8c.5 0 1-.4 1-1v-1.2"/></svg>`,
     archive: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.6" width="12" height="3" rx="1"/><path d="M3.2 5.6v6.8c0 .6.4 1 1 1h7.6c.6 0 1-.4 1-1V5.6M6.5 8.8h3"/></svg>`,
@@ -88,7 +128,9 @@
     hoveredNoteId: null,
     dirHandle: null,
     pendingDirHandle: null,
-    dirName: ""
+    dirName: "",
+    pendingShare: null,
+    preset: "lime"
   };
 
   // --- Shadow DOM Host ---
@@ -352,8 +394,8 @@
 
     .popover ::slotted(textarea:focus) {
       background: #ffffff !important;
-      border-color: #84cc16 !important;
-      box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.22) !important;
+      border-color: var(--pin-ring, #84cc16) !important;
+      box-shadow: 0 0 0 2px var(--pin-tint, rgba(132, 204, 22, 0.22)) !important;
     }
 
     .agent-reply-box {
@@ -489,9 +531,34 @@
 
     .drawer-head-left {
       display: flex;
-      align-items: baseline;
-      gap: 8px;
+      align-items: center;
+      gap: 7px;
       min-width: 0;
+    }
+
+    .preset-dot {
+      width: 12px;
+      height: 12px;
+      padding: 0;
+      border-radius: 999px;
+      border: 1.5px solid rgba(15, 23, 42, 0.25);
+      background: var(--pin-bg);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 100ms ease;
+    }
+    .preset-dot:hover { transform: scale(1.18); }
+
+    .share-banner {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #f7fee7;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font: 500 11px/1.3 var(--font-ui);
+      color: #1a2e05;
     }
 
     .drawer-title {
@@ -707,16 +774,19 @@
   drawer.innerHTML = `
     <div class="drawer-head">
       <div class="drawer-head-left">
+        <button type="button" class="preset-dot" id="drawerPreset" title="Pin color: Acid Lime (click to switch)" aria-label="Switch pin color"></button>
         <span class="drawer-title" id="drawerTitle">Round 1</span>
         <span class="drawer-meta" id="drawerMeta"></span>
       </div>
       <div class="drawer-actions">
         <button type="button" class="icon-btn" id="drawerCopy" title="Copy notes for LLM" aria-label="Copy notes">${ICONS.copy}</button>
+        <button type="button" class="icon-btn" id="drawerShare" title="Copy 1-link share URL" aria-label="Copy share link">${ICONS.share}</button>
         <button type="button" class="icon-btn" id="drawerPaste" title="Paste agent replies (JSON)" aria-label="Paste agent replies">${ICONS.paste}</button>
         <button type="button" class="icon-btn" id="drawerArchive" title="Archive round & start next" aria-label="Archive round">${ICONS.archive}</button>
         <button type="button" class="icon-btn" id="drawerClose" title="Close panel" aria-label="Close panel">${ICONS.close}</button>
       </div>
     </div>
+    <div class="share-banner" id="drawerShareBanner"></div>
     <div class="drawer-banner" id="drawerBanner"></div>
     <div class="paste-box" id="pasteBox">
       <textarea id="pasteInput" placeholder='Paste agent response or JSON: [{"num":1,"reply":"Fixed","status":"addressed"}]'></textarea>
@@ -760,6 +830,9 @@
 
   const drawerTitleEl = shadow.getElementById("drawerTitle");
   const drawerMetaEl = shadow.getElementById("drawerMeta");
+  const drawerPresetBtn = shadow.getElementById("drawerPreset");
+  const drawerShareBtn = shadow.getElementById("drawerShare");
+  const drawerShareBannerEl = shadow.getElementById("drawerShareBanner");
   const drawerBannerEl = shadow.getElementById("drawerBanner");
   const drawerBodyEl = shadow.getElementById("drawerBody");
   const drawerFootEl = shadow.getElementById("drawerFoot");
@@ -777,6 +850,11 @@
       repliedAt: n?.repliedAt || null,
       resolvedAt: n?.resolvedAt || null
     };
+  }
+
+  function setSvgIcon(el, svgMarkup) {
+    const doc = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+    el.replaceChildren(document.importNode(doc.documentElement, true));
   }
 
   function escapeHtml(s) {
@@ -1567,6 +1645,51 @@
 
     drawerArchiveBtn.disabled = state.notes.length === 0;
     drawerArchiveBtn.title = `Archive Round ${state.round} & start Round ${state.round + 1}`;
+    const activeCount = open.length + addressed.length;
+    drawerShareBtn.disabled = activeCount === 0;
+    drawerShareBtn.title =
+      activeCount > 0
+        ? `Copy 1-link share URL (${activeCount} ${activeCount === 1 ? "pin" : "pins"})`
+        : "Add a note to share a link";
+
+    // Show non-destructive banner when shared pins arrive on a page that already has local notes
+    drawerShareBannerEl.innerHTML = "";
+    if (state.pendingShare && Array.isArray(state.pendingShare.notes) && state.pendingShare.notes.length > 0) {
+      drawerShareBannerEl.style.display = "flex";
+      const msg = document.createElement("span");
+      const cnt = state.pendingShare.notes.length;
+      msg.textContent = `${cnt} shared ${cnt === 1 ? "pin" : "pins"} ready`;
+      drawerShareBannerEl.appendChild(msg);
+
+      const btns = document.createElement("div");
+      btns.style.cssText = "display:inline-flex; gap:4px; flex-shrink:0;";
+
+      const btnMerge = document.createElement("button");
+      btnMerge.type = "button";
+      btnMerge.className = "text-btn resolve";
+      btnMerge.textContent = "Merge";
+      btnMerge.addEventListener("click", () => applyPendingShare("merge"));
+
+      const btnReplace = document.createElement("button");
+      btnReplace.type = "button";
+      btnReplace.className = "text-btn";
+      btnReplace.textContent = "Replace";
+      btnReplace.addEventListener("click", () => applyPendingShare("replace"));
+
+      const btnDismiss = document.createElement("button");
+      btnDismiss.type = "button";
+      btnDismiss.className = "icon-btn";
+      setSvgIcon(btnDismiss, ICONS.close);
+      btnDismiss.title = "Dismiss shared pins";
+      btnDismiss.addEventListener("click", () => applyPendingShare("dismiss"));
+
+      btns.appendChild(btnMerge);
+      btns.appendChild(btnReplace);
+      btns.appendChild(btnDismiss);
+      drawerShareBannerEl.appendChild(btns);
+    } else {
+      drawerShareBannerEl.style.display = "none";
+    }
 
     // Show slim contextual banner ONLY when there are addressed or resolved items to act on
     drawerBannerEl.innerHTML = "";
@@ -2115,7 +2238,209 @@
     );
   }
 
+  // --- Color Preset Toggle (Acid Lime default + Amber / Vermilion / Cobalt) ---
+  function applyPreset(name, persist = false) {
+    const key = COLOR_PRESETS[name] ? name : "lime";
+    const p = COLOR_PRESETS[key];
+    state.preset = key;
+    host.style.setProperty("--pin-bg", p.bg);
+    host.style.setProperty("--pin-hover", p.hover);
+    host.style.setProperty("--pin-ink", p.ink);
+    host.style.setProperty("--pin-ring", p.ring);
+    host.style.setProperty("--pin-tint", p.tint);
+    drawerPresetBtn.title = `Pin color: ${p.label} (click to switch)`;
+
+    if (persist) {
+      if (hasChromeStorage) {
+        chrome.storage.local.set({ [presetStorageKey]: key }).catch(() => {});
+      }
+      try {
+        localStorage.setItem(presetStorageKey, key);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  async function loadPreset() {
+    if (hasChromeStorage) {
+      try {
+        const res = await chrome.storage.local.get(presetStorageKey);
+        if (res?.[presetStorageKey]) {
+          applyPreset(res[presetStorageKey], false);
+          return;
+        }
+      } catch {
+        // fallback
+      }
+    }
+    try {
+      const saved = localStorage.getItem(presetStorageKey);
+      if (saved) applyPreset(saved, false);
+    } catch {
+      // ignore
+    }
+  }
+
+  drawerPresetBtn.addEventListener("click", () => {
+    const idx = PRESET_ORDER.indexOf(state.preset);
+    const next = PRESET_ORDER[(idx + 1) % PRESET_ORDER.length];
+    applyPreset(next, true);
+    flashStatus(COLOR_PRESETS[next].label);
+  });
+
+  // --- Stateless 1-Link Share (client-side gzip #hash, zero backend) ---
+  function isPublicPageUrl(urlStr) {
+    try {
+      const u = new URL(urlStr);
+      if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+      const h = u.hostname.toLowerCase();
+      return !(
+        h === "localhost" ||
+        h === "0.0.0.0" ||
+        h === "::1" ||
+        h === "[::1]" ||
+        h.endsWith(".local") ||
+        h.endsWith(".localhost") ||
+        /^127\./.test(h) ||
+        /^10\./.test(h) ||
+        /^192\.168\./.test(h) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+        !h.includes(".")
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function bytesToBase64Url(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  async function buildShareLink() {
+    if (typeof CompressionStream === "undefined") {
+      throw new Error("CompressionStream unsupported");
+    }
+    const active = state.notes.filter((n) => n.status !== "resolved");
+    const compact = {
+      v: 1,
+      u: location.href,
+      r: state.round,
+      n: active.map((n, idx) => {
+        const item = {
+          num: Number(n.num) || idx + 1,
+          s: n.status === "addressed" ? "a" : "o",
+          t: String(n.text || "").slice(0, 2000)
+        };
+        if (n.reply && n.reply.trim()) item.re = n.reply.trim().slice(0, 2000);
+        if (n.anchor) {
+          const a = {};
+          if (n.anchor.selector) a.sel = String(n.anchor.selector).slice(0, 300);
+          if (n.anchor.tag) a.tag = String(n.anchor.tag).slice(0, 40);
+          if (n.anchor.heading) a.h = String(n.anchor.heading).slice(0, 100);
+          if (n.anchor.text) a.txt = String(n.anchor.text).slice(0, 160);
+          if (n.anchor.html) a.html = String(n.anchor.html).slice(0, 160);
+          if (Object.keys(a).length > 0) item.a = a;
+        }
+        if (n.tab?.label) {
+          item.tab = { l: String(n.tab.label).slice(0, 80) };
+          if (n.tab.selector) item.tab.s = String(n.tab.selector).slice(0, 200);
+        }
+        if (typeof n.relPos?.rx === "number" && typeof n.relPos?.ry === "number") {
+          item.rp = [Number(n.relPos.rx.toFixed(4)), Number(n.relPos.ry.toFixed(4))];
+        }
+        if (typeof n.pagePos?.x === "number" && typeof n.pagePos?.y === "number") {
+          item.pp = [Math.round(n.pagePos.x), Math.round(n.pagePos.y)];
+        }
+        return item;
+      })
+    };
+    const cs = new CompressionStream("gzip");
+    const buf = await new Response(
+      new Blob([JSON.stringify(compact)]).stream().pipeThrough(cs)
+    ).arrayBuffer();
+    const frag = bytesToBase64Url(new Uint8Array(buf));
+    return `${SHARE_BASE_URL}#${frag}`;
+  }
+
+  async function copyShareLink() {
+    if (state.notes.filter((n) => n.status !== "resolved").length === 0) return;
+    try {
+      const link = await buildShareLink();
+      await navigator.clipboard.writeText(link);
+      flashStatus(isPublicPageUrl(location.href) ? "Link copied" : "Link copied (preview)");
+      setSvgIcon(drawerShareBtn, ICONS.check);
+      setTimeout(() => {
+        setSvgIcon(drawerShareBtn, ICONS.share);
+      }, 1400);
+    } catch {
+      flashStatus("Share copy failed");
+    }
+  }
+
+  async function clearStoredPendingShare() {
+    state.pendingShare = null;
+    if (hasChromeStorage) {
+      await chrome.storage.local.remove(shareStorageKey).catch(() => {});
+    }
+  }
+
+  async function applyPendingShare(mode) {
+    const pending = state.pendingShare;
+    await clearStoredPendingShare();
+    if (!pending || mode === "dismiss") {
+      renderAll();
+      return;
+    }
+    const incoming = (pending.notes || []).map(normalizeNote);
+    if (mode === "replace") {
+      state.round = Number(pending.round) || 1;
+      state.notes = incoming;
+    } else {
+      let nextNum = nextNoteNum();
+      for (const n of incoming) {
+        state.notes.push({
+          ...n,
+          id: `n-sh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          num: nextNum++
+        });
+      }
+    }
+    state.hidden = false;
+    scheduleSave();
+    renderAll();
+    flashStatus(`Loaded ${incoming.length} shared ${incoming.length === 1 ? "pin" : "pins"}`);
+  }
+
+  async function checkPendingShare() {
+    if (!hasChromeStorage) return;
+    try {
+      const res = await chrome.storage.local.get(shareStorageKey);
+      const pending = res?.[shareStorageKey];
+      if (!pending || !Array.isArray(pending.notes) || pending.notes.length === 0) return;
+
+      if (state.notes.length === 0) {
+        state.round = Number(pending.round) || 1;
+        state.notes = pending.notes.map(normalizeNote);
+        state.hidden = false;
+        await chrome.storage.local.remove(shareStorageKey).catch(() => {});
+        scheduleSave();
+        renderAll();
+        flashStatus(`Loaded ${state.notes.length} shared ${state.notes.length === 1 ? "pin" : "pins"}`);
+      } else {
+        state.pendingShare = pending;
+        state.drawerOpen = true;
+        renderAll();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   drawerCopyBtn.addEventListener("click", copyMarkdown);
+  drawerShareBtn.addEventListener("click", copyShareLink);
   drawerArchiveBtn.addEventListener("click", archiveAndStartNextRound);
   shadow.getElementById("drawerClose").addEventListener("click", () => {
     state.drawerOpen = false;
@@ -2203,5 +2528,8 @@
     }
   });
 
-  loadNotes().then(() => restorePersistedFolder());
+  loadPreset();
+  loadNotes()
+    .then(() => restorePersistedFolder())
+    .then(() => checkPendingShare());
 })();

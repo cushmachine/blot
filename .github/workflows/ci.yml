@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run unit & integration tests
+        run: npm test
+      - name: Verify Chrome extension overlay is synced with src/overlay.js
+        run: cmp src/overlay.js chrome-extension/overlay.js
+      - name: Syntax-check extension scripts
+        run: |
+          node --check chrome-extension/background.js
+          node --check chrome-extension/share-bridge.js
+          node --check chrome-extension/overlay.js

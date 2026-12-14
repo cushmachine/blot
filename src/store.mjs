@@ -51,6 +51,99 @@ export function resolveArtifactPaths(inputPath, rootDir = process.cwd()) {
   };
 }
 
+const DISCOVERY_SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  ".next",
+  ".nuxt",
+  ".cache",
+  "coverage"
+]);
+
+export function findNote(notes, ref) {
+  const cleaned = String(ref ?? "").trim();
+  if (!cleaned) return null;
+  const numMatch = /^c?(\d+)$/i.exec(cleaned);
+  if (numMatch) {
+    const targetNum = Number(numMatch[1]);
+    return notes.find((n) => Number(n.num) === targetNum) || null;
+  }
+  return notes.find((n) => n.id === cleaned) || null;
+}
+
+export function resolveArtifactPathsInRoots(inputPath, rootDirs = [process.cwd()]) {
+  const roots = [...new Set(rootDirs.map((r) => path.resolve(r)))];
+  let fallback = null;
+  for (const root of roots) {
+    const paths = resolveArtifactPaths(inputPath, root);
+    if (!paths) continue;
+    if (fs.existsSync(paths.jsonPath) || fs.existsSync(paths.htmlAbs)) {
+      return paths;
+    }
+    if (!fallback) fallback = paths;
+  }
+  return fallback;
+}
+
+export function discoverSidecars(rootDirs = [process.cwd()]) {
+  const roots = [...new Set(rootDirs.map((r) => path.resolve(r)))];
+  const seen = new Set();
+  const found = [];
+
+  function walk(root, curDir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(curDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || DISCOVERY_SKIP_DIRS.has(entry.name)) continue;
+      const full = path.join(curDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(root, full);
+      } else if (entry.isFile() && entry.name.endsWith(".notes.json")) {
+        const real = path.resolve(full);
+        if (seen.has(real)) continue;
+        seen.add(real);
+        try {
+          const loaded = readSidecar(real, root);
+          if (!loaded) continue;
+          const { paths, record } = loaded;
+          const open = record.notes.filter((n) => n.status === "open").length;
+          const addressed = record.notes.filter((n) => n.status === "addressed").length;
+          const resolved = record.notes.filter((n) => n.status === "resolved").length;
+          found.push({
+            root,
+            jsonPath: paths.jsonPath,
+            mdPath: paths.mdPath,
+            relJsonPath: path.relative(root, paths.jsonPath).split(path.sep).join("/"),
+            relMdPath: path.relative(root, paths.mdPath).split(path.sep).join("/"),
+            relFile: paths.relFile,
+            file: record.file,
+            round: record.round,
+            open,
+            addressed,
+            resolved,
+            archivedRounds: record.archive.length,
+            updatedAt: record.updatedAt
+          });
+        } catch {
+          // Skip malformed sidecars
+        }
+      }
+    }
+  }
+
+  for (const root of roots) {
+    if (fs.existsSync(root)) walk(root, root);
+  }
+
+  return found.sort((a, b) => a.relJsonPath.localeCompare(b.relJsonPath));
+}
+
 export function normalizeNote(n) {
   const status = ["open", "addressed", "resolved"].includes(n?.status)
     ? n.status
@@ -74,9 +167,11 @@ export function normalizeRecord(raw, relFile) {
       }))
     : [];
   const round = Number(raw?.round) || archive.length + 1;
+  const rawFile = typeof raw?.file === "string" ? raw.file.trim() : "";
+  const isUrlFile = /^(https?:|file:)/i.test(rawFile);
   return {
     schemaVersion: "1.1",
-    file: relFile || raw?.file || "",
+    file: isUrlFile ? rawFile : relFile || rawFile || "",
     round,
     updatedAt: raw?.updatedAt || new Date().toISOString(),
     notes,
@@ -134,7 +229,7 @@ function formatNoteBlock(n, lines) {
   lines.push("");
 }
 
-export function formatNotesMarkdown(record) {
+export function formatNotesMarkdown(record, jsonFileName) {
   const now = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
   const open = record.notes.filter((n) => n.status === "open");
   const addressed = record.notes.filter((n) => n.status === "addressed");
@@ -177,8 +272,11 @@ export function formatNotesMarkdown(record) {
     if (archivedCount > 0) {
       parts.push(`${archivedCount} across ${record.archive.length} archived round${record.archive.length === 1 ? "" : "s"}`);
     }
+    const sidecarLabel =
+      jsonFileName ||
+      `${path.basename(record.file, path.extname(record.file))}.notes.json`;
     lines.push(
-      `_${parts.join(" · ")} (stored in \`${path.basename(record.file, path.extname(record.file))}.notes.json\`)._`,
+      `_${parts.join(" · ")} (stored in \`${sidecarLabel}\`)._`,
       ""
     );
   }
@@ -211,6 +309,10 @@ export function writeSidecar(inputPath, payload, rootDir = process.cwd()) {
   }
 
   fs.writeFileSync(paths.jsonPath, JSON.stringify(record, null, 2) + "\n", "utf8");
-  fs.writeFileSync(paths.mdPath, formatNotesMarkdown(record), "utf8");
+  fs.writeFileSync(
+    paths.mdPath,
+    formatNotesMarkdown(record, path.basename(paths.jsonPath)),
+    "utf8"
+  );
   return { paths, record, removed: false };
 }

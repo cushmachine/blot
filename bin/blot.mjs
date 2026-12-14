@@ -6,10 +6,12 @@
  *   blot [dir|file.html] [--port 4310]        Start local artifacts server & shelf
  *   blot reply <file> <C1|1> "<reply>" [...]  Reply to a note and sync sidecar files
  *   blot list <file>                          List notes in the current round
+ *   blot mcp [--dir <path>]                   Start zero-dependency stdio MCP server
  */
 
 import { runServeCli } from "../src/serve.mjs";
 import { runReplyCli } from "../src/reply.mjs";
+import { runMcpServer } from "../src/mcp.mjs";
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -18,6 +20,8 @@ if (cmd === "reply") {
   runReplyCli(args.slice(1));
 } else if (cmd === "list") {
   runReplyCli([args[1], "--list"]);
+} else if (cmd === "mcp") {
+  runMcpServer(args.slice(1));
 } else if (cmd === "serve") {
   runServeCli(args.slice(1));
 } else {

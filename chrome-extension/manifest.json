@@ -24,6 +24,13 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://cushmachine.github.io/blot/s*"],
+      "js": ["share-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "commands": {
     "_execute_action": {
       "suggested_key": {

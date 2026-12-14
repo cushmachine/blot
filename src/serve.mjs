@@ -383,7 +383,8 @@ export function runServeCli(args) {
           "Usage:",
           "  blot [dir|file.html] [--port 4310]",
           '  blot reply <file.html> <C1|1> "<reply>" [--status addressed|open|resolved]',
-          "  blot list <file.html>"
+          "  blot list <file.html>",
+          "  blot mcp [--dir <path>]"
         ].join("\n")
       );
       process.exit(0);

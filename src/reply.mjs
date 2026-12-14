@@ -5,7 +5,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { readSidecar, writeSidecar } from "./store.mjs";
+import { findNote, readSidecar, writeSidecar } from "./store.mjs";
 
 function usage() {
   console.log(
@@ -15,16 +15,6 @@ function usage() {
       "  blot list <artifact.html>"
     ].join("\n")
   );
-}
-
-function findNote(notes, ref) {
-  const cleaned = String(ref || "").trim();
-  const numMatch = /^c?(\d+)$/i.exec(cleaned);
-  if (numMatch) {
-    const targetNum = Number(numMatch[1]);
-    return notes.find((n) => Number(n.num) === targetNum) || null;
-  }
-  return notes.find((n) => n.id === cleaned) || null;
 }
 
 export function runReplyCli(args, rootDir = process.cwd()) {

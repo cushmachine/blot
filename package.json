@@ -1,19 +1,38 @@
 {
   "name": "blot",
   "version": "0.1.0",
-  "description": "Zero-dependency C-bubble page annotator & Chrome extension built for human-to-AI review loops.",
+  "description": "Zero-dependency C-bubble page annotator, Chrome extension, and MCP server built for human-to-AI review loops.",
   "type": "module",
   "license": "MIT",
   "author": "Charles Cushing",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cushmachine/blot.git"
+  },
+  "homepage": "https://cushmachine.github.io/blot/",
+  "bugs": {
+    "url": "https://github.com/cushmachine/blot/issues"
+  },
   "engines": {
     "node": ">=22.0.0"
   },
   "bin": {
     "blot": "./bin/blot.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "chrome-extension/",
+    "README.md",
+    "PRIVACY.md",
+    "LICENSE"
+  ],
   "scripts": {
     "start": "node ./bin/blot.mjs",
+    "mcp": "node ./bin/blot.mjs mcp",
     "build:extension": "node ./scripts/sync-extension.mjs",
+    "package:extension": "node ./scripts/package-extension.mjs",
+    "check:sync": "cmp -s src/overlay.js chrome-extension/overlay.js",
     "test": "node --test ./test/*.test.mjs"
   },
   "keywords": [
@@ -21,6 +40,7 @@
     "annotations",
     "design-review",
     "ai-coding",
+    "mcp",
     "llm",
     "markdown",
     "html"
