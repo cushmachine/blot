@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Blot — Page Notes for AI Review",
+  "version": "0.1.0",
+  "description": "Drop high-contrast C-bubble notes on any webpage or local HTML mockup, export LLM-ready Markdown, or sync sidecar .notes.md files directly to a folder.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "action": {
+    "default_title": "Toggle Blot (Option+Shift+C / Alt+Shift+C)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+C",
+        "mac": "Alt+Shift+C"
+      },
+      "description": "Toggle Blot overlay on the current tab"
+    }
+  }
+}

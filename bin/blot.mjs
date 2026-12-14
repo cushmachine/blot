@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+/**
+ * Blot CLI — unified entry point
+ *
+ * Usage:
+ *   blot [dir|file.html] [--port 4310]        Start local artifacts server & shelf
+ *   blot reply <file> <C1|1> "<reply>" [...]  Reply to a note and sync sidecar files
+ *   blot list <file>                          List notes in the current round
+ */
+
+import { runServeCli } from "../src/serve.mjs";
+import { runReplyCli } from "../src/reply.mjs";
+
+const args = process.argv.slice(2);
+const cmd = args[0];
+
+if (cmd === "reply") {
+  runReplyCli(args.slice(1));
+} else if (cmd === "list") {
+  runReplyCli([args[1], "--list"]);
+} else if (cmd === "serve") {
+  runServeCli(args.slice(1));
+} else {
+  runServeCli(args);
+}

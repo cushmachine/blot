@@ -1,0 +1,216 @@
+/**
+ * Sidecar storage & LLM-ready Markdown formatter for Blot.
+ * Shared by serve.mjs, reply.mjs, and future MCP server.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+export function resolveSafePath(inputPath, rootDir = process.cwd()) {
+  if (!inputPath) return null;
+  const root = path.resolve(rootDir);
+  const raw = String(inputPath);
+  const isInsideRootAbs =
+    path.isAbsolute(raw) &&
+    (path.resolve(raw) === root || path.resolve(raw).startsWith(root + path.sep));
+  const abs = isInsideRootAbs
+    ? path.resolve(raw)
+    : path.resolve(root, raw.replace(/^\/+/, ""));
+  if (abs !== root && !abs.startsWith(root + path.sep)) {
+    return null;
+  }
+  return abs;
+}
+
+/**
+ * Accepts an HTML artifact path OR either sidecar path (.notes.json / .notes.md)
+ * and resolves the canonical HTML file + both sidecar paths.
+ */
+export function resolveArtifactPaths(inputPath, rootDir = process.cwd()) {
+  const root = path.resolve(rootDir);
+  const abs = resolveSafePath(inputPath, root);
+  if (!abs) return null;
+
+  let htmlAbs = abs;
+  if (abs.endsWith(".notes.json")) {
+    htmlAbs = abs.slice(0, -".notes.json".length) + ".html";
+  } else if (abs.endsWith(".notes.md")) {
+    htmlAbs = abs.slice(0, -".notes.md".length) + ".html";
+  }
+
+  const dir = path.dirname(htmlAbs);
+  const ext = path.extname(htmlAbs);
+  const base = ext ? path.basename(htmlAbs, ext) : path.basename(htmlAbs);
+
+  return {
+    root,
+    htmlAbs,
+    relFile: path.relative(root, htmlAbs).split(path.sep).join("/"),
+    jsonPath: path.join(dir, `${base}.notes.json`),
+    mdPath: path.join(dir, `${base}.notes.md`)
+  };
+}
+
+export function normalizeNote(n) {
+  const status = ["open", "addressed", "resolved"].includes(n?.status)
+    ? n.status
+    : "open";
+  return {
+    ...n,
+    status,
+    reply: typeof n?.reply === "string" ? n.reply : "",
+    repliedAt: n?.repliedAt || null,
+    resolvedAt: n?.resolvedAt || null
+  };
+}
+
+export function normalizeRecord(raw, relFile) {
+  const notes = Array.isArray(raw?.notes) ? raw.notes.map(normalizeNote) : [];
+  const archive = Array.isArray(raw?.archive)
+    ? raw.archive.map((entry) => ({
+        round: Number(entry?.round) || 1,
+        archivedAt: entry?.archivedAt || null,
+        notes: Array.isArray(entry?.notes) ? entry.notes.map(normalizeNote) : []
+      }))
+    : [];
+  const round = Number(raw?.round) || archive.length + 1;
+  return {
+    schemaVersion: "1.1",
+    file: relFile || raw?.file || "",
+    round,
+    updatedAt: raw?.updatedAt || new Date().toISOString(),
+    notes,
+    archive
+  };
+}
+
+export function readSidecar(inputPath, rootDir = process.cwd()) {
+  const paths = resolveArtifactPaths(inputPath, rootDir);
+  if (!paths) return null;
+
+  if (!fs.existsSync(paths.jsonPath)) {
+    return {
+      paths,
+      record: normalizeRecord({ round: 1, notes: [], archive: [] }, paths.relFile)
+    };
+  }
+
+  const parsed = JSON.parse(fs.readFileSync(paths.jsonPath, "utf8"));
+  return {
+    paths,
+    record: normalizeRecord(parsed, paths.relFile)
+  };
+}
+
+function formatNoteBlock(n, lines) {
+  const tabPart = n.tab?.label ? ` · View/Tab: ${n.tab.label}` : "";
+  const statusTag = n.status === "addressed" ? " [addressed]" : "";
+  lines.push(`### C${n.num}${statusTag}${tabPart}`);
+  lines.push("");
+  for (const bl of String(n.text || "").trim().split(/\r?\n/)) {
+    lines.push(`> ${bl}`);
+  }
+  lines.push("");
+  if (n.reply && n.reply.trim()) {
+    lines.push(`- **Agent reply**: ${n.reply.replace(/\s+/g, " ").trim()}`);
+  }
+  if (n.anchor?.heading) {
+    lines.push(`- **Section**: ${n.anchor.heading}`);
+  }
+  if (n.anchor?.selector) {
+    const rx = typeof n.relPos?.rx === "number" ? `${Math.round(n.relPos.rx * 100)}%` : "50%";
+    const ry = typeof n.relPos?.ry === "number" ? `${Math.round(n.relPos.ry * 100)}%` : "50%";
+    lines.push(`- **Element**: \`${n.anchor.selector}\` (offset ${rx}, ${ry})`);
+  }
+  if (n.anchor?.text) {
+    lines.push(`- **Element text**: "${n.anchor.text.replace(/\s+/g, " ").trim()}"`);
+  }
+  if (n.anchor?.html) {
+    lines.push(`- **HTML snippet**: \`${n.anchor.html.replace(/\s+/g, " ").replace(/`/g, "'").trim()}\``);
+  }
+  if (n.updatedAt) {
+    lines.push(`- **Updated**: ${n.updatedAt}`);
+  }
+  lines.push("");
+}
+
+export function formatNotesMarkdown(record) {
+  const now = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const open = record.notes.filter((n) => n.status === "open");
+  const addressed = record.notes.filter((n) => n.status === "addressed");
+  const resolved = record.notes.filter((n) => n.status === "resolved");
+
+  const counts = [
+    `${open.length} open`,
+    addressed.length > 0 ? `${addressed.length} addressed` : null,
+    resolved.length > 0 ? `${resolved.length} resolved` : null
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const lines = [
+    `# Page Notes — ${record.file}`,
+    "",
+    `> Source: \`${record.file}\` · Round ${record.round} · ${counts} · Updated: ${now}`,
+    ""
+  ];
+
+  if (open.length === 0 && addressed.length === 0) {
+    lines.push("_No open or pending-review notes in the current round._", "");
+  } else {
+    if (open.length > 0) {
+      lines.push("## Open Notes", "");
+      for (const n of open) formatNoteBlock(n, lines);
+    }
+    if (addressed.length > 0) {
+      lines.push("## Addressed (Awaiting Review)", "");
+      for (const n of addressed) formatNoteBlock(n, lines);
+    }
+  }
+
+  const archivedCount = record.archive.reduce((sum, r) => sum + (r.notes?.length || 0), 0);
+  if (resolved.length > 0 || archivedCount > 0) {
+    const parts = [];
+    if (resolved.length > 0) {
+      parts.push(`${resolved.length} resolved in Round ${record.round}`);
+    }
+    if (archivedCount > 0) {
+      parts.push(`${archivedCount} across ${record.archive.length} archived round${record.archive.length === 1 ? "" : "s"}`);
+    }
+    lines.push(
+      `_${parts.join(" · ")} (stored in \`${path.basename(record.file, path.extname(record.file))}.notes.json\`)._`,
+      ""
+    );
+  }
+
+  lines.push(
+    `<!-- Reply via CLI: blot reply ${record.file} C1 "What you changed" -->`,
+    `<!-- Or reply in chat with JSON to paste back into Blot: [{"num":1,"status":"addressed","reply":"What you changed"}] -->`,
+    ""
+  );
+
+  return lines.join("\n");
+}
+
+export function writeSidecar(inputPath, payload, rootDir = process.cwd()) {
+  const paths = resolveArtifactPaths(inputPath, rootDir);
+  if (!paths) throw new Error("Invalid file path outside served directory.");
+
+  const record = normalizeRecord(
+    {
+      ...payload,
+      updatedAt: new Date().toISOString()
+    },
+    paths.relFile
+  );
+
+  if (record.notes.length === 0 && record.archive.length === 0) {
+    if (fs.existsSync(paths.jsonPath)) fs.unlinkSync(paths.jsonPath);
+    if (fs.existsSync(paths.mdPath)) fs.unlinkSync(paths.mdPath);
+    return { paths, record, removed: true };
+  }
+
+  fs.writeFileSync(paths.jsonPath, JSON.stringify(record, null, 2) + "\n", "utf8");
+  fs.writeFileSync(paths.mdPath, formatNotesMarkdown(record), "utf8");
+  return { paths, record, removed: false };
+}

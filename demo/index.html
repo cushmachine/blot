@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blot Demo Page</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: #f6f7f9;
+      color: #181e29;
+    }
+    main { max-width: 780px; margin: 0 auto; padding: 36px 24px 120px; }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
+    .lead { margin: 0 0 20px; color: #5b667a; }
+    nav { display: flex; gap: 6px; margin-bottom: 18px; border-bottom: 1px solid #dfe3ea; padding-bottom: 8px; }
+    .tab-btn {
+      border: 1px solid #dfe3ea;
+      background: #fff;
+      color: #5b667a;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font: 500 13px inherit;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: #181e29; color: #fff; border-color: #181e29; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: #fff;
+      border: 1px solid #dfe3ea;
+      border-radius: 10px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    .card h2 { margin: 0 0 6px; font-size: 1rem; }
+    .btn {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #181e29;
+      background: #181e29;
+      color: #fff;
+      font: 500 13px inherit;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="page-title">Blot Sandbox Demo</h1>
+    <p class="lead">Press <strong>C</strong> to drop an Acid Lime note on any element, switch tabs to test tab-aware pins, or drag a bubble to re-anchor it.</p>
+
+    <nav role="tablist">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="overview">Overview</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="billing">Billing</button>
+    </nav>
+
+    <section id="panel-overview" class="panel active">
+      <div class="card" id="hero-card">
+        <h2>Project Summary</h2>
+        <p>Click this card, the heading, or the button below in Pin mode to inspect semantic DOM anchoring.</p>
+        <button type="button" class="btn" id="primary-cta">Publish Changes</button>
+      </div>
+    </section>
+
+    <section id="panel-billing" class="panel">
+      <div class="card" id="invoice-card">
+        <h2>Invoice Preview</h2>
+        <p>Pins placed on this tab hide cleanly when you switch back to Overview, and jump back automatically from the Notes drawer.</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", String(on));
+        });
+        document.querySelectorAll(".panel").forEach((p) => {
+          p.classList.toggle("active", p.id === `panel-${btn.dataset.tab}`);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

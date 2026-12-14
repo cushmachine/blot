@@ -1,0 +1,28 @@
+{
+  "name": "blot",
+  "version": "0.1.0",
+  "description": "Zero-dependency C-bubble page annotator & Chrome extension built for human-to-AI review loops.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Charles Cushing",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "blot": "./bin/blot.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/blot.mjs",
+    "build:extension": "node ./scripts/sync-extension.mjs",
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "keywords": [
+    "chrome-extension",
+    "annotations",
+    "design-review",
+    "ai-coding",
+    "llm",
+    "markdown",
+    "html"
+  ]
+}
