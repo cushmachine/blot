@@ -4,6 +4,8 @@
 
 Drop high-contrast Acid Lime notes directly onto any webpage, dev server (`localhost`), or local HTML mockup — with semantic DOM anchoring, voice-dictation support, round-trip agent replies (`C1✓`), a built-in stdio MCP server (`blot mcp`), and zero-backend share links.
 
+![Blot page annotations and agent reply loop](docs/assets/demo-light.png)
+
 ## Why Blot?
 
 - **Built for AI coding loops**: Every note captures the exact active tab, nearest section heading, shortest CSS/SVG selector, relative offset, visible text, and clipped HTML snippet — not brittle pixel coordinates.
