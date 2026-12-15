@@ -192,6 +192,10 @@
       border-radius: 10px;
       padding: 14px 16px;
     }
+    .note-card.agent {
+      background: #faf5ff;
+      border-color: #ddd6fe;
+    }
     .note-card.addressed {
       background: var(--sky-soft);
       border-color: var(--sky-border);
@@ -213,6 +217,10 @@
       background: var(--lime);
       color: var(--ink);
       font: 700 11px/1 var(--font-mono);
+    }
+    .pill.agent {
+      background: #7c3aed;
+      color: #ffffff;
     }
     .pill.addressed {
       background: var(--sky);
@@ -403,10 +411,12 @@
         const now = new Date().toISOString();
         const notes = (Array.isArray(raw.n) ? raw.n : []).map((item, idx) => {
           const num = Number(item.num) || idx + 1;
+          const author = item.au === "a" || item.au === "agent" ? "agent" : "human";
           const status = item.s === "a" || item.s === "addressed" ? "addressed" : "open";
           return {
             id: `shared-${num}-${idx}`,
             num,
+            author,
             status,
             text: String(item.t || ""),
             reply: typeof item.re === "string" ? item.re : "",
@@ -460,8 +470,10 @@
 
         const pushNote = (n) => {
           const tabPart = n.tab?.label ? ` · View/Tab: ${n.tab.label}` : "";
+          const prefix = n.author === "agent" ? "A" : "C";
+          const authorTag = n.author === "agent" ? " [agent]" : "";
           const tag = n.status === "addressed" ? " [addressed]" : "";
-          lines.push(`### C${n.num}${tag}${tabPart}`, "");
+          lines.push(`### ${prefix}${n.num}${authorTag}${tag}${tabPart}`, "");
           for (const bl of String(n.text || "").trim().split(/\r?\n/)) {
             lines.push(`> ${bl}`);
           }
@@ -493,8 +505,12 @@
         return document.documentElement.dataset.blotInstalled === "true";
       }
 
+      function canHydrateUrl(urlStr) {
+        return /^https?:\/\//i.test(String(urlStr || ""));
+      }
+
       function openOnTargetPage() {
-        if (!currentShare || !currentShare.isPublic) return;
+        if (!currentShare || !canHydrateUrl(currentShare.url)) return;
         clearTimeout(autoOpenTimer);
         window.postMessage(
           {
@@ -523,12 +539,26 @@
         ].filter(Boolean).join(" · ") || "0 notes";
 
         let ctaHtml = "";
-        if (!share.isPublic) {
+        const canHydrate = canHydrateUrl(share.url);
+        if (!share.isPublic && installed && canHydrate) {
+          ctaHtml = `
+            <div class="cta-card">
+              <div>
+                <p class="cta-title">Blot detected — open ${count} ${pinWord} on ${esc(share.hostLabel)}</p>
+                <p class="cta-sub">Make sure your local server is running on <strong>${esc(share.hostLabel)}</strong>, then click Open to stage these pins directly on the live page.</p>
+              </div>
+              <div class="cta-actions">
+                <button type="button" class="btn primary" id="ctaOpenLive">Open on ${esc(share.hostLabel)} →</button>
+                <button type="button" class="btn ghost-dark" id="ctaCopyMd">Copy Markdown</button>
+              </div>
+            </div>
+          `;
+        } else if (!share.isPublic) {
           ctaHtml = `
             <div class="cta-card private">
               <div>
                 <p class="cta-title">Read-only preview (${esc(share.hostLabel)})</p>
-                <p class="cta-sub">Live pin hydration applies to publicly reachable / recipient-accessible URLs. This review was captured on a local or private page — you can still inspect every note and copy LLM-ready Markdown below.</p>
+                <p class="cta-sub">Live pin hydration applies to publicly reachable or locally running URLs when Blot is installed. You can still inspect every note and copy LLM-ready Markdown below.</p>
               </div>
               <div class="cta-actions">
                 <button type="button" class="btn primary" id="ctaCopyMd">Copy Markdown for AI</button>
@@ -568,12 +598,14 @@
             ? `<div class="card empty-state"><p>No active notes were included in this share link.</p></div>`
             : share.notes
                 .map((n) => {
-                  const pillText = n.status === "addressed" ? `C${n.num}✓` : `C${n.num}`;
+                  const prefix = n.author === "agent" ? "A" : "C";
+                  const pillText = n.status === "addressed" ? `${prefix}${n.num}✓` : `${prefix}${n.num}`;
+                  const badgeCls = n.status === "open" && n.author === "agent" ? "open agent" : n.status;
                   const rightMeta = n.tab?.label || n.anchor?.heading || n.anchor?.selector || "";
                   return `
-                    <article class="note-card ${n.status}">
+                    <article class="note-card ${badgeCls}">
                       <div class="note-top">
-                        <span class="pill ${n.status}">${pillText}</span>
+                        <span class="pill ${badgeCls}">${pillText}</span>
                         <span class="note-meta" title="${esc(rightMeta)}">${esc(rightMeta)}</span>
                       </div>
                       <div class="note-text">${esc(n.text || "(empty)")}</div>

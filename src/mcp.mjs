@@ -22,6 +22,7 @@ import {
   resolveArtifactPathsInRoots,
   writeSidecar
 } from "./store.mjs";
+import { buildShareUrl, isPubliclyReachableUrl } from "./share.mjs";
 
 const SUPPORTED_VERSIONS = new Set(["2025-03-26", "2024-11-05"]);
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
@@ -117,6 +118,138 @@ const TOOLS = [
         }
       },
       required: ["file"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "blot_add_note",
+    description:
+      "Drop one or more new notes directly onto a page's sidecar (.notes.json & .notes.md) — ideal for AI design critiques or audits that auto-sync into Blot. Creates the sidecar if it does not exist yet.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: {
+          type: "string",
+          description: "Path to the HTML artifact or .notes.json/.notes.md sidecar within the workspace."
+        },
+        sourceUrl: {
+          type: "string",
+          description: "Optional page URL to record as the sidecar source (useful for Linked Folder sidecars of localhost/web apps)."
+        },
+        text: {
+          type: "string",
+          description: "Note text (for adding a single note)."
+        },
+        selector: {
+          type: "string",
+          description: "CSS selector of the target DOM element (e.g. '#pro-cta' or 'h1.hero')."
+        },
+        tag: {
+          type: "string",
+          description: "HTML tag name (e.g. 'button', 'h1') used with elementText as a resilient fallback anchor."
+        },
+        elementText: {
+          type: "string",
+          description: "Visible text of the target DOM element (used for resilient anchoring if selector changes or is omitted)."
+        },
+        heading: {
+          type: "string",
+          description: "Nearest section heading for context."
+        },
+        tabLabel: {
+          type: "string",
+          description: "Optional active tab label if the target lives inside a specific tab."
+        },
+        relPos: {
+          type: "object",
+          properties: {
+            rx: { type: "number" },
+            ry: { type: "number" }
+          },
+          additionalProperties: false
+        },
+        author: {
+          type: "string",
+          enum: ["agent", "human"],
+          description: "Note author (default 'agent' for AI-initiated notes, rendered as A1)."
+        },
+        notes: {
+          type: "array",
+          description: "Optional batch of notes to add in one write.",
+          items: {
+            type: "object",
+            properties: {
+              text: { type: "string" },
+              selector: { type: "string" },
+              tag: { type: "string" },
+              elementText: { type: "string" },
+              heading: { type: "string" },
+              tabLabel: { type: "string" },
+              relPos: {
+                type: "object",
+                properties: {
+                  rx: { type: "number" },
+                  ry: { type: "number" }
+                },
+                additionalProperties: false
+              },
+              author: { type: "string", enum: ["agent", "human"] }
+            },
+            required: ["text"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["file"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "blot_create_share_link",
+    description:
+      "Create a zero-backend 1-link Blot share URL (https://cushmachine.github.io/blot/s#...) carrying AI-authored or human notes for any webpage URL. Clicking the link drops all pins directly onto the live elements in Chrome when Blot is installed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: {
+          type: "string",
+          description: "Target webpage URL (http:// or https://, including localhost dev servers)."
+        },
+        round: {
+          type: "number",
+          description: "Optional review round number (default 1)."
+        },
+        notes: {
+          type: "array",
+          description: "One or more notes to pin onto the target page.",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              text: { type: "string", description: "Critique, suggestion, or question to show in the pin." },
+              selector: { type: "string", description: "CSS selector of the target element (optional if tag + elementText provided)." },
+              tag: { type: "string", description: "HTML tag name (e.g. 'button', 'h1') for resilient fallback anchoring." },
+              elementText: { type: "string", description: "Visible text of the target element for resilient fallback anchoring." },
+              heading: { type: "string", description: "Nearest section heading." },
+              tabLabel: { type: "string", description: "Optional tab label." },
+              relPos: {
+                type: "object",
+                properties: {
+                  rx: { type: "number" },
+                  ry: { type: "number" }
+                },
+                additionalProperties: false
+              },
+              author: { type: "string", enum: ["agent", "human"], description: "Default 'agent' (renders as A1)." },
+              status: { type: "string", enum: ["open", "addressed"] },
+              reply: { type: "string" }
+            },
+            required: ["text"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["url", "notes"],
       additionalProperties: false
     }
   },
@@ -401,6 +534,130 @@ export function createMcpHandler({ defaultDirs = [], cwd = process.cwd() } = {})
     );
   }
 
+  function buildNoteFromInput(item, num, now) {
+    const text = String(item?.text || "").trim();
+    if (!text) throw new Error("Each note must have non-empty 'text'.");
+    const author = item?.author === "human" ? "human" : "agent";
+    const status = item?.status === "addressed" ? "addressed" : "open";
+    const rx = typeof item?.relPos?.rx === "number" ? Math.min(1, Math.max(0, item.relPos.rx)) : 0.88;
+    const ry = typeof item?.relPos?.ry === "number" ? Math.min(1, Math.max(0, item.relPos.ry)) : 0.5;
+    return {
+      id: `n-ai-${Date.now().toString(36)}-${num}-${Math.random().toString(36).slice(2, 5)}`,
+      num,
+      author,
+      status,
+      text,
+      reply: typeof item?.reply === "string" ? item.reply.trim() : "",
+      repliedAt: item?.reply ? now : null,
+      resolvedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      anchor: {
+        selector: String(item?.selector || "").trim(),
+        tag: String(item?.tag || "").trim().toLowerCase(),
+        heading: String(item?.heading || "").trim(),
+        text: String(item?.elementText || "").trim().slice(0, 160),
+        html: ""
+      },
+      tab: item?.tabLabel ? { label: String(item.tabLabel).trim(), selector: "" } : null,
+      relPos: { rx: Number(rx.toFixed(4)), ry: Number(ry.toFixed(4)) },
+      pagePos: { x: 80, y: 80 + num * 40 }
+    };
+  }
+
+  function handleAddNote(args = {}) {
+    if (!args.file || typeof args.file !== "string") {
+      throw new Error("Missing required 'file' argument.");
+    }
+    const roots = getRoots();
+    const paths = resolveArtifactPathsInRoots(args.file, roots);
+    if (!paths) {
+      throw new Error(`Path "${args.file}" is outside allowed workspace roots.`);
+    }
+
+    const items = Array.isArray(args.notes) && args.notes.length > 0
+      ? args.notes
+      : typeof args.text === "string" && args.text.trim()
+        ? [args]
+        : [];
+    if (items.length === 0) {
+      throw new Error("Provide 'text' (single note) or a non-empty 'notes' array.");
+    }
+
+    fs.mkdirSync(path.dirname(paths.jsonPath), { recursive: true });
+    const loaded = readSidecar(paths.jsonPath, paths.root);
+    const record = loaded.record;
+    if (typeof args.sourceUrl === "string" && /^(https?:|file:)/i.test(args.sourceUrl.trim())) {
+      record.file = args.sourceUrl.trim();
+    }
+
+    let nextNum = 0;
+    for (const n of record.notes) nextNum = Math.max(nextNum, Number(n.num) || 0);
+    const now = new Date().toISOString();
+    const added = [];
+    for (const item of items) {
+      nextNum += 1;
+      const created = buildNoteFromInput(item, nextNum, now);
+      record.notes.push(created);
+      added.push({
+        label: `${created.author === "agent" ? "A" : "C"}${created.num}`,
+        num: created.num,
+        author: created.author,
+        selector: created.anchor.selector,
+        elementText: created.anchor.text,
+        text: created.text
+      });
+    }
+
+    writeSidecar(paths.jsonPath, record, paths.root);
+
+    return okText(
+      JSON.stringify(
+        {
+          ok: true,
+          file: path.relative(paths.root, paths.jsonPath).split(path.sep).join("/"),
+          mdFile: path.relative(paths.root, paths.mdPath).split(path.sep).join("/"),
+          round: record.round,
+          added
+        },
+        null,
+        2
+      )
+    );
+  }
+
+  function handleCreateShareLink(args = {}) {
+    const url = String(args.url || "").trim();
+    if (!url) throw new Error("Missing required 'url' argument.");
+    if (!Array.isArray(args.notes) || args.notes.length === 0) {
+      throw new Error("Provide a non-empty 'notes' array.");
+    }
+    const now = new Date().toISOString();
+    const builtNotes = args.notes.map((item, idx) => buildNoteFromInput(item, idx + 1, now));
+    const shareUrl = buildShareUrl({
+      url,
+      round: Number(args.round) || 1,
+      notes: builtNotes
+    });
+    const isPublic = isPubliclyReachableUrl(url);
+    return okText(
+      JSON.stringify(
+        {
+          ok: true,
+          url,
+          shareUrl,
+          count: builtNotes.length,
+          isPublicUrl: isPublic,
+          hint: isPublic
+            ? "Open shareUrl in Chrome with Blot installed to drop all pins directly onto the live page."
+            : "Open shareUrl in Chrome with Blot installed and click 'Open on page' (with your local server running) to drop all pins onto the live page."
+        },
+        null,
+        2
+      )
+    );
+  }
+
   function handleResolve(args = {}) {
     const { paths, record } = loadTargetSidecar(args.file);
     const action = args.action || (args.note !== undefined ? "resolve" : "list_archive");
@@ -519,6 +776,10 @@ export function createMcpHandler({ defaultDirs = [], cwd = process.cwd() } = {})
           return handleReadNotes(args);
         case "blot_reply":
           return handleReply(args);
+        case "blot_add_note":
+          return handleAddNote(args);
+        case "blot_create_share_link":
+          return handleCreateShareLink(args);
         case "blot_resolve":
           return handleResolve(args);
         default:
@@ -631,7 +892,7 @@ export function runMcpServer(args = []) {
         },
         serverInfo: SERVER_INFO,
         instructions:
-          "Blot page-annotation sidecars (*.notes.json / *.notes.md). Use blot_list_notes to discover annotated pages, blot_read_notes to read open/addressed pins with DOM anchors, blot_reply to reply and update note status, and blot_resolve to resolve notes or inspect archived rounds."
+          "Blot page-annotation sidecars (*.notes.json / *.notes.md) and 1-link sharing. Use blot_list_notes & blot_read_notes to read human pins, blot_reply to reply and mark notes addressed, blot_resolve to resolve/archive, and blot_add_note or blot_create_share_link to drop your own AI critique pins directly onto any webpage."
       });
       return;
     }

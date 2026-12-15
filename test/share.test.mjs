@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   buildShareUrl,
   decodeShareFragment,
@@ -8,6 +11,9 @@ import {
   isPubliclyReachableUrl,
   toBase64Url
 } from "../src/share.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "..");
 
 test("Stateless 1-link share codec round-trips and matches browser CompressionStream gzip", async () => {
   const input = {
@@ -31,6 +37,7 @@ test("Stateless 1-link share codec round-trips and matches browser CompressionSt
       },
       {
         num: 2,
+        author: "agent",
         status: "addressed",
         text: "Bump button contrast.",
         reply: "Darkened text to #0F172A.",
@@ -58,8 +65,10 @@ test("Stateless 1-link share codec round-trips and matches browser CompressionSt
   assert.equal(decoded.isPublicUrl, true);
   assert.equal(decoded.round, 2);
   assert.equal(decoded.notes.length, 2); // resolved note omitted
+  assert.equal(decoded.notes[0].author, "human");
   assert.equal(decoded.notes[0].text, "Tighten hero headline line-height.");
   assert.equal(decoded.notes[0].tab.label, "Annual");
+  assert.equal(decoded.notes[1].author, "agent");
   assert.equal(decoded.notes[1].status, "addressed");
   assert.equal(decoded.notes[1].reply, "Darkened text to #0F172A.");
 
@@ -94,4 +103,24 @@ test("Stateless 1-link share codec round-trips and matches browser CompressionSt
     () => encodeShareFragment({ url: "javascript:alert(1)", notes: [] }),
     /http:\/\/, https:\/\/, or file:\/\//
   );
+
+  // 5. CLI `blot share --url ... --json ...` creates a decodable agent critique link
+  const cliOut = execFileSync(
+    "node",
+    [
+      path.join(repoRoot, "bin/blot.mjs"),
+      "share",
+      "--url",
+      "http://localhost:3000/dashboard",
+      "--json",
+      JSON.stringify([{ tag: "button", elementText: "Publish", text: "Add loading spinner state." }])
+    ],
+    { encoding: "utf8" }
+  ).trim();
+  assert.match(cliOut, /^https:\/\/cushmachine\.github\.io\/blot\/s#[A-Za-z0-9_-]+$/);
+  const cliDecoded = decodeShareFragment(cliOut.split("#")[1]);
+  assert.equal(cliDecoded.url, "http://localhost:3000/dashboard");
+  assert.equal(cliDecoded.notes[0].author, "agent");
+  assert.equal(cliDecoded.notes[0].anchor.tag, "button");
+  assert.equal(cliDecoded.notes[0].anchor.text, "Publish");
 });

@@ -11,7 +11,10 @@ Drop high-contrast Acid Lime notes directly onto any webpage, dev server (`local
 - **Built for AI coding loops**: Every note captures the exact active tab, nearest section heading, shortest CSS/SVG selector, relative offset, visible text, and clipped HTML snippet — not brittle pixel coordinates.
 - **100% local & zero telemetry**: Minimal Chrome permissions (`activeTab`, `scripting`, `storage`, plus a single-page bridge on Blot's own static share landing page). Blot never reads any page until you click its icon.
 - **Four ways to close the loop with agents**:
-  - **Built-in MCP server (`blot mcp`)**: Native stdio MCP tools (`blot_list_notes`, `blot_read_notes`, `blot_reply`, `blot_resolve`) for Claude Code, Cursor, Codex, T3 Code, and Antigravity.
+  - **Two-way & AI-initiated critiques**:
+  - **Human → AI**: Drop Acid Lime `C1` pins on a page; your agent reads `blot mcp` and flips them to Sky Blue `C1✓`.
+  - **AI → Human**: Paste any URL into your AI tool and ask it to critique the design with Blot — the agent calls `blot_create_share_link` (or `blot_add_note`) to drop Electric Violet `A1` pins directly onto the live DOM elements (with resilient `tag + text` fallback anchoring).
+- **Built-in MCP server (`blot mcp`)**: Native stdio MCP tools (`blot_list_notes`, `blot_read_notes`, `blot_reply`, `blot_add_note`, `blot_create_share_link`, `blot_resolve`) for Claude Code, Cursor, Codex, T3 Code, and Antigravity.
   - **Zero-terminal folder sync**: Click **Link folder** once per origin (persisted via IndexedDB) to auto-save `<page>.notes.json` + `<page>.notes.md` straight into your repo, and automatically pull in Sky Blue `C1✓` agent replies when you focus Chrome.
   - **Browser-only**: Click **Copy** → paste to Claude/ChatGPT/Cursor → click the **Import (↑)** icon to paste the agent's JSON replies back in.
   - **Local CLI server**: Run `node bin/blot.mjs` to serve any directory of HTML files with live overlay injection and sidecar files.
@@ -49,6 +52,8 @@ Blot automatically discovers `*.notes.json` sidecars across the host's workspace
 | `blot_list_notes` | List all discovered `*.notes.json` files with round and open/addressed/resolved counts |
 | `blot_read_notes` | Read open/addressed notes (LLM-ready Markdown or structured JSON) for one file or the entire workspace |
 | `blot_reply` | Attach single or batch agent replies and set status (`addressed` or `open`), syncing `.notes.json` & `.notes.md` |
+| `blot_add_note` | Drop single or batch AI-authored (`A1`) or human notes directly into a page's sidecar (`.notes.json` & `.notes.md`) |
+| `blot_create_share_link` | Generate a zero-backend 1-link share URL carrying AI critique pins for any webpage (including `localhost`) |
 | `blot_resolve` | Resolve/reopen a note, resolve all addressed notes, archive a round, or list archived rounds |
 
 ## Keyboard & Controls
@@ -72,6 +77,9 @@ node bin/blot.mjs reply demo/index.html C1 "Tightened spacing above heading."
 
 # List active round notes
 node bin/blot.mjs list demo/index.html
+
+# Generate a zero-backend 1-link share URL (from a sidecar or inline JSON)
+node bin/blot.mjs share --url https://example.com --json '[{"tag":"button","elementText":"Sign up","text":"Increase contrast"}]'
 
 # Start zero-dependency stdio MCP server
 node bin/blot.mjs mcp [--dir ./path]

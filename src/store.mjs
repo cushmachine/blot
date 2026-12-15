@@ -65,7 +65,7 @@ const DISCOVERY_SKIP_DIRS = new Set([
 export function findNote(notes, ref) {
   const cleaned = String(ref ?? "").trim();
   if (!cleaned) return null;
-  const numMatch = /^c?(\d+)$/i.exec(cleaned);
+  const numMatch = /^[ca]?(\d+)$/i.exec(cleaned);
   if (numMatch) {
     const targetNum = Number(numMatch[1]);
     return notes.find((n) => Number(n.num) === targetNum) || null;
@@ -148,8 +148,10 @@ export function normalizeNote(n) {
   const status = ["open", "addressed", "resolved"].includes(n?.status)
     ? n.status
     : "open";
+  const author = n?.author === "agent" ? "agent" : "human";
   return {
     ...n,
+    author,
     status,
     reply: typeof n?.reply === "string" ? n.reply : "",
     repliedAt: n?.repliedAt || null,
@@ -199,8 +201,10 @@ export function readSidecar(inputPath, rootDir = process.cwd()) {
 
 function formatNoteBlock(n, lines) {
   const tabPart = n.tab?.label ? ` · View/Tab: ${n.tab.label}` : "";
+  const prefix = n.author === "agent" ? "A" : "C";
+  const authorTag = n.author === "agent" ? " [agent]" : "";
   const statusTag = n.status === "addressed" ? " [addressed]" : "";
-  lines.push(`### C${n.num}${statusTag}${tabPart}`);
+  lines.push(`### ${prefix}${n.num}${authorTag}${statusTag}${tabPart}`);
   lines.push("");
   for (const bl of String(n.text || "").trim().split(/\r?\n/)) {
     lines.push(`> ${bl}`);

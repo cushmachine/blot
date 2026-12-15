@@ -242,13 +242,18 @@
       transition: transform 110ms ease, background 110ms ease, box-shadow 110ms ease;
     }
 
+    .bubble.agent { background: #7c3aed; color: #ffffff; }
     .bubble.addressed { background: var(--done-bg); color: #ffffff; }
     .bubble.resolved { background: #8a94a6; color: #ffffff; opacity: 0.7; }
     .bubble:hover { background: var(--pin-hover); transform: translate(-50%, -50%) scale(1.1); z-index: 10; }
+    .bubble.agent:hover { background: #6d28d9; }
     .bubble.addressed:hover { background: var(--done-hover); }
     .bubble.active {
       box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.45), 0 3px 10px rgba(0, 0, 0, 0.3);
       z-index: 20;
+    }
+    .bubble.agent.active {
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.42), 0 3px 10px rgba(0, 0, 0, 0.3);
     }
     .bubble.addressed.active {
       box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.42), 0 3px 10px rgba(0, 0, 0, 0.3);
@@ -359,6 +364,7 @@
       color: var(--pin-ink);
       font: 700 11px/1 var(--font-mono);
     }
+    .note-pill.agent { background: #7c3aed; color: #ffffff; }
     .note-pill.addressed { background: var(--done-bg); color: #ffffff; }
     .note-pill.resolved { background: #8a94a6; color: #ffffff; }
 
@@ -630,6 +636,7 @@
       transition: border-color 100ms ease, background 100ms ease;
     }
     .note-row:hover { border-color: #b8c2d2; background: #fafbfd; }
+    .note-row.agent { background: #faf5ff; border-color: #ddd6fe; }
     .note-row.addressed { background: var(--done-soft); border-color: var(--done-border); }
     .note-row.resolved { opacity: 0.62; background: #fafbfd; }
 
@@ -843,13 +850,24 @@
   // --- Helpers ---
   function normalizeNote(n) {
     const status = ["open", "addressed", "resolved"].includes(n?.status) ? n.status : "open";
+    const author = n?.author === "agent" ? "agent" : "human";
     return {
       ...n,
+      author,
       status,
       reply: typeof n?.reply === "string" ? n.reply : "",
       repliedAt: n?.repliedAt || null,
       resolvedAt: n?.resolvedAt || null
     };
+  }
+
+  function noteLabel(n) {
+    const prefix = n?.author === "agent" ? "A" : "C";
+    return n?.status === "addressed" ? `${prefix}${n.num}✓` : `${prefix}${n.num}`;
+  }
+
+  function noteBadgeClass(n) {
+    return `${n.status}${n.author === "agent" && n.status === "open" ? " agent" : ""}`;
   }
 
   function setSvgIcon(el, svgMarkup) {
@@ -1007,12 +1025,73 @@
   }
 
   function findAnchoredElement(note) {
-    if (!note?.anchor?.selector) return null;
+    const anchor = note?.anchor;
+    if (!anchor) return null;
+
+    if (anchor.selector) {
+      try {
+        const direct = document.querySelector(anchor.selector);
+        if (direct && !isOwnElement(direct)) return direct;
+      } catch {
+        // Invalid selector syntax — fall through to tag + text matching
+      }
+    }
+
+    // Resilient fallback (especially for AI-authored pins): match visible element by tag + text
+    const needle = String(anchor.text || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const tag = String(anchor.tag || "").trim().toLowerCase();
+    if (!needle && !tag) return null;
+
+    const querySel = tag && /^[a-z][a-z0-9-]*$/i.test(tag)
+      ? tag
+      : "button, a, h1, h2, h3, h4, h5, h6, p, label, li, th, td, input, textarea, [role='button'], [role='tab'], section, article, div, span";
+
+    let candidates;
     try {
-      return document.querySelector(note.anchor.selector);
+      candidates = document.querySelectorAll(querySel);
     } catch {
       return null;
     }
+
+    const headingNeedle = String(anchor.heading || "").replace(/\s+/g, " ").trim().toLowerCase();
+    let bestEl = null;
+    let bestScore = -1;
+
+    for (const el of candidates) {
+      if (isOwnElement(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+
+      const elText = (el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (needle) {
+        if (!elText) continue;
+        let score = 0;
+        if (elText === needle) {
+          score = 100;
+        } else if (elText.includes(needle)) {
+          // Prefer tightest leaf element over giant page containers
+          score = Math.max(10, 80 - Math.min(70, (elText.length - needle.length) / 3));
+        } else if (needle.length >= 8 && needle.includes(elText) && elText.length >= 4) {
+          score = 45;
+        } else {
+          continue;
+        }
+        if (tag && el.tagName.toLowerCase() === tag) score += 15;
+        if (headingNeedle) {
+          const h = findNearestHeading(el).toLowerCase();
+          if (h && (h === headingNeedle || h.includes(headingNeedle))) score += 12;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestEl = el;
+        }
+      } else if (tag && el.tagName.toLowerCase() === tag) {
+        bestEl = el;
+        break;
+      }
+    }
+
+    return bestEl;
   }
 
   function computeNoteScreenPos(note) {
@@ -1112,8 +1191,10 @@
 
     const pushNote = (n) => {
       const tabPart = n.tab?.label ? ` · View/Tab: ${n.tab.label}` : "";
+      const prefix = n.author === "agent" ? "A" : "C";
+      const authorTag = n.author === "agent" ? " [agent]" : "";
       const tag = n.status === "addressed" ? " [addressed]" : "";
-      lines.push(`### C${n.num}${tag}${tabPart}`, "");
+      lines.push(`### ${prefix}${n.num}${authorTag}${tag}${tabPart}`, "");
       for (const bl of String(n.text || "").trim().split(/\r?\n/)) {
         lines.push(`> ${bl}`);
       }
@@ -1193,7 +1274,7 @@
       const refNum =
         typeof item.num === "number"
           ? item.num
-          : Number(String(item.id || item.note || item.num || "").replace(/^c/i, ""));
+          : Number(String(item.id || item.note || item.num || "").replace(/^[ca]/i, ""));
       const note =
         state.notes.find((n) => Number(n.num) === refNum) ||
         state.notes.find((n) => n.id === item.id);
@@ -1734,12 +1815,13 @@
     } else {
       for (const n of ordered) {
         const row = document.createElement("div");
-        row.className = `note-row ${n.status}`;
-        const pillText = n.status === "addressed" ? `C${n.num}✓` : `C${n.num}`;
-        const rightMeta = n.tab?.label || n.anchor?.selector || "";
+        const badgeCls = noteBadgeClass(n);
+        row.className = `note-row ${badgeCls}`;
+        const pillText = noteLabel(n);
+        const rightMeta = n.tab?.label || n.anchor?.selector || n.anchor?.tag || "";
         row.innerHTML = `
           <div class="note-row-top">
-            <span class="note-pill ${n.status}">${pillText}</span>
+            <span class="note-pill ${badgeCls}">${pillText}</span>
             <span class="note-row-selector">${escapeHtml(rightMeta)}</span>
           </div>
           <div class="note-row-text">${escapeHtml(n.text || "(empty)")}</div>
@@ -1869,12 +1951,13 @@
 
       const el = document.createElement("button");
       el.type = "button";
-      el.className = `bubble ${n.status} ${state.activeNoteId === n.id ? "active" : ""}`;
-      el.textContent = n.status === "addressed" ? `C${n.num}✓` : `C${n.num}`;
+      const badgeCls = noteBadgeClass(n);
+      el.className = `bubble ${badgeCls} ${state.activeNoteId === n.id ? "active" : ""}`;
+      el.textContent = noteLabel(n);
       el.dataset.noteId = n.id;
       el.style.left = `${pos.x}px`;
       el.style.top = `${pos.y}px`;
-      el.setAttribute("aria-label", `Note C${n.num}`);
+      el.setAttribute("aria-label", `Note ${noteLabel(n)}`);
 
       attachBubbleInteractions(el, n);
       pinsLayer.appendChild(el);
@@ -1896,10 +1979,10 @@
       return;
     }
     popover.style.display = "block";
-    popIdEl.textContent = note.status === "addressed" ? `C${note.num}✓` : `C${note.num}`;
-    popIdEl.className = `note-pill ${note.status}`;
+    popIdEl.textContent = noteLabel(note);
+    popIdEl.className = `note-pill ${noteBadgeClass(note)}`;
     popUnanchoredEl.style.display = pos.anchored ? "none" : "inline-flex";
-    popAnchorEl.textContent = note.anchor?.selector || note.anchor?.tag || "";
+    popAnchorEl.textContent = note.anchor?.selector || note.anchor?.text || note.anchor?.tag || "";
     popAnchorEl.title = note.anchor?.selector || "";
 
     if (note.reply && note.reply.trim()) {
@@ -2334,6 +2417,7 @@
           s: n.status === "addressed" ? "a" : "o",
           t: String(n.text || "").slice(0, 2000)
         };
+        if (n.author === "agent") item.au = "a";
         if (n.reply && n.reply.trim()) item.re = n.reply.trim().slice(0, 2000);
         if (n.anchor) {
           const a = {};

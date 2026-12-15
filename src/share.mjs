@@ -5,7 +5,10 @@
  * compatible with browser `CompressionStream("gzip")` / `DecompressionStream("gzip")`.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import zlib from "node:zlib";
+import { readSidecar } from "./store.mjs";
 
 export const SHARE_BASE_URL = "https://cushmachine.github.io/blot/s";
 export const MAX_FRAGMENT_CHARS = 65536;
@@ -84,6 +87,7 @@ export function compactSharePayload({ url, round = 1, notes = [] }) {
         s: n.status === "addressed" ? "a" : "o",
         t: String(n.text || "").slice(0, 2000)
       };
+      if (n.author === "agent") item.au = "a";
       if (n.reply && String(n.reply).trim()) {
         item.re = String(n.reply).trim().slice(0, 2000);
       }
@@ -129,6 +133,7 @@ export function expandSharePayload(raw) {
   const rawNotes = Array.isArray(raw.n) ? raw.n : [];
   const notes = rawNotes.map((item, idx) => {
     const status = item.s === "a" || item.s === "addressed" ? "addressed" : "open";
+    const author = item.au === "a" || item.au === "agent" ? "agent" : "human";
     const num = Number(item.num) || idx + 1;
     const anchor = {
       selector: String(item.a?.sel || ""),
@@ -146,6 +151,7 @@ export function expandSharePayload(raw) {
     return {
       id: `shared-${num}-${idx}`,
       num,
+      author,
       status,
       text: String(item.t || ""),
       reply: typeof item.re === "string" ? item.re : "",
@@ -198,4 +204,83 @@ export function decodeShareFragment(fragment) {
 export function buildShareUrl(payload, baseUrl = SHARE_BASE_URL) {
   const fragment = encodeShareFragment(payload);
   return `${baseUrl.replace(/#.*$/, "")}#${fragment}`;
+}
+
+export function runShareCli(args = [], rootDir = process.cwd()) {
+  if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
+    console.log(
+      [
+        "Usage:",
+        "  blot share <file.html|file.notes.json> [--url https://example.com]",
+        '  blot share --url <url> --json \'[{"selector":"#cta","text":"Bump contrast"}]\''
+      ].join("\n")
+    );
+    process.exit(args.length === 0 ? 1 : 0);
+  }
+
+  let urlArg = "";
+  let jsonArg = null;
+  let baseUrl = SHARE_BASE_URL;
+  let fileArg = null;
+
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--url" && args[i + 1]) {
+      urlArg = args[++i];
+    } else if (args[i] === "--json" && args[i + 1]) {
+      jsonArg = args[++i];
+    } else if (args[i] === "--base" && args[i + 1]) {
+      baseUrl = args[++i];
+    } else if (!args[i].startsWith("-") && !fileArg) {
+      fileArg = args[i];
+    }
+  }
+
+  if (jsonArg !== null) {
+    if (!urlArg) {
+      console.error("Error: --url is required when using --json.");
+      process.exit(1);
+    }
+    const raw = jsonArg === "-" ? fs.readFileSync(0, "utf8") : jsonArg;
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed) ? parsed : parsed?.notes || [];
+    const notes = items.map((it, idx) => ({
+      num: Number(it.num) || idx + 1,
+      author: it.author === "human" ? "human" : "agent",
+      status: it.status === "addressed" ? "addressed" : "open",
+      text: String(it.text || ""),
+      reply: typeof it.reply === "string" ? it.reply : "",
+      anchor: it.anchor || {
+        selector: String(it.selector || ""),
+        tag: String(it.tag || ""),
+        heading: String(it.heading || ""),
+        text: String(it.elementText || "")
+      },
+      tab: it.tab || (it.tabLabel ? { label: String(it.tabLabel), selector: "" } : null),
+      relPos: it.relPos || { rx: 0.88, ry: 0.5 },
+      pagePos: it.pagePos || { x: 80, y: 80 + (idx + 1) * 40 }
+    }));
+    console.log(buildShareUrl({ url: urlArg, round: Number(parsed?.round) || 1, notes }, baseUrl));
+    return;
+  }
+
+  if (!fileArg) {
+    console.error("Error: Provide a sidecar/HTML file or --url + --json.");
+    process.exit(1);
+  }
+  const abs = path.resolve(rootDir, fileArg);
+  const baseRoot = abs.startsWith(path.resolve(rootDir) + path.sep)
+    ? path.resolve(rootDir)
+    : path.dirname(abs);
+  const loaded = readSidecar(abs, baseRoot);
+  if (!loaded || !fs.existsSync(loaded.paths.jsonPath)) {
+    console.error(`Error: Sidecar not found for ${fileArg}`);
+    process.exit(1);
+  }
+  const targetUrl = urlArg || loaded.record.file;
+  console.log(
+    buildShareUrl(
+      { url: targetUrl, round: loaded.record.round, notes: loaded.record.notes },
+      baseUrl
+    )
+  );
 }

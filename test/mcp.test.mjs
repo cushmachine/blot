@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { decodeShareFragment } from "../src/share.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -215,10 +216,12 @@ test("Blot MCP server stdio JSON-RPC initialize, roots discovery, read/reply/res
       result: { roots: [{ uri: pathToFileURL(tmpDir).href, name: "tmp-workspace" }] }
     });
 
-    // 3. tools/list exposes the 4 expected tools
+    // 3. tools/list exposes all 6 expected tools
     const listToolsRes = await client.request("tools/list", {});
     const toolNames = listToolsRes.result.tools.map((t) => t.name).sort();
     assert.deepEqual(toolNames, [
+      "blot_add_note",
+      "blot_create_share_link",
       "blot_list_notes",
       "blot_read_notes",
       "blot_reply",
@@ -313,7 +316,69 @@ test("Blot MCP server stdio JSON-RPC initialize, roots discovery, read/reply/res
     assert.equal(archiveOut.archivedRounds, 1);
     assert.equal(archiveOut.archive[0].notes[0].text, "Fix typo in headline.");
 
-    // 10. Path traversal outside root is rejected
+    // 10. blot_add_note drops AI-authored critique notes into a brand-new sidecar
+    const addRes = await client.request("tools/call", {
+      name: "blot_add_note",
+      arguments: {
+        file: "pages/audit.html",
+        sourceUrl: "http://localhost:3000/audit",
+        notes: [
+          {
+            selector: "#hero-cta",
+            tag: "button",
+            elementText: "Start free",
+            heading: "Hero",
+            text: "Button contrast is 3.4:1 — darken ink for WCAG AA."
+          },
+          {
+            tag: "h1",
+            elementText: "Audit Dashboard",
+            text: "Tighten headline tracking slightly."
+          }
+        ]
+      }
+    });
+    assert.ok(!addRes.result.isError);
+    const addOut = JSON.parse(addRes.result.content[0].text);
+    assert.equal(addOut.added.length, 2);
+    assert.equal(addOut.added[0].label, "A1");
+    assert.equal(addOut.added[1].label, "A2");
+    const auditMd = fs.readFileSync(path.join(subDir, "audit.notes.md"), "utf8");
+    assert.match(auditMd, /### A1 \[agent\]/);
+    assert.match(auditMd, /Button contrast is 3\.4:1/);
+
+    // Verify A1 can be resolved via blot_resolve using "A1" reference
+    const resolveAiRes = await client.request("tools/call", {
+      name: "blot_resolve",
+      arguments: { file: "pages/audit.notes.json", note: "A1", action: "resolve" }
+    });
+    assert.ok(!resolveAiRes.result.isError);
+
+    // 11. blot_create_share_link generates a valid zero-backend share link for AI critiques
+    const shareRes = await client.request("tools/call", {
+      name: "blot_create_share_link",
+      arguments: {
+        url: "https://acme.cloud/pricing",
+        notes: [
+          {
+            selector: "#pro-cta",
+            tag: "button",
+            elementText: "Start 14-day trial",
+            text: "Add 'No credit card required' beneath the primary button."
+          }
+        ]
+      }
+    });
+    assert.ok(!shareRes.result.isError);
+    const shareOut = JSON.parse(shareRes.result.content[0].text);
+    assert.equal(shareOut.count, 1);
+    assert.equal(shareOut.isPublicUrl, true);
+    assert.match(shareOut.shareUrl, /^https:\/\/cushmachine\.github\.io\/blot\/s#/);
+    const decodedShare = decodeShareFragment(shareOut.shareUrl.split("#")[1]);
+    assert.equal(decodedShare.notes[0].author, "agent");
+    assert.equal(decodedShare.notes[0].anchor.text, "Start 14-day trial");
+
+    // 12. Path traversal outside root is rejected
     const badRes = await client.request("tools/call", {
       name: "blot_read_notes",
       arguments: { file: "../../etc/passwd" }
