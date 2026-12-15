@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Blot — Page Notes for AI Review",
   "version": "0.1.0",
-  "description": "Drop high-contrast C-bubble notes on any webpage or local HTML mockup, export LLM-ready Markdown, or sync sidecar .notes.md files directly to a folder.",
+  "description": "Drop high-contrast C-bubble notes on any webpage with semantic DOM anchors, LLM Markdown export, folder sync, and 1-link sharing.",
   "permissions": [
     "activeTab",
     "scripting",
