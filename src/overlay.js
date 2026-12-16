@@ -1126,6 +1126,7 @@
     const addIfIntersecting = (el) => {
       if (!el || seen.has(el) || el === document.body || el === document.documentElement) return;
       if (!isElementVisible(el)) return;
+      if (isMeaninglessEmptyElement(el)) return;
       const r = el.getBoundingClientRect();
       const ix = Math.max(0, Math.min(boxRect.right, r.right) - Math.max(boxRect.left, r.left));
       const iy = Math.max(0, Math.min(boxRect.bottom, r.bottom) - Math.max(boxRect.top, r.top));
@@ -1173,16 +1174,33 @@
     };
   }
 
+  function isMeaninglessEmptyElement(el) {
+    if (!el || el.nodeType !== 1) return true;
+    const tag = el.tagName.toLowerCase();
+    const MEDIA_OR_CONTROL = new Set(["img", "svg", "canvas", "input", "textarea", "select", "video", "iframe", "hr"]);
+    if (MEDIA_OR_CONTROL.has(tag)) return false;
+    const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+    if (txt) return false;
+    if (el.querySelector?.("img, svg, canvas, input, textarea, select, video, iframe")) return false;
+    return true;
+  }
+
   function findUnderlyingElement(clientX, clientY) {
     const stack = document.elementsFromPoint(clientX, clientY);
+    let fallback = null;
     for (const raw of stack) {
       if (isOwnElement(raw)) continue;
       if (raw === document.documentElement || raw === document.body) continue;
       const svgSemantic = raw.closest?.("[data-node-id], [data-edge-id]");
       if (svgSemantic) return svgSemantic;
+      // Skip empty live-region status bars (e.g. <p role="status"></p>) when real content sits underneath
+      if ((raw.getAttribute?.("role") === "status" || raw.hasAttribute?.("aria-live")) && isMeaninglessEmptyElement(raw)) {
+        if (!fallback) fallback = raw;
+        continue;
+      }
       return raw;
     }
-    return document.body;
+    return fallback || document.body;
   }
 
   function cssEscape(str) {
@@ -1250,40 +1268,45 @@
   }
 
   function detectActiveTab() {
-    const tabSelectors = [
+    const combinedSelector = [
       '[role="tab"][aria-selected="true"]',
       '[role="tab"][data-state="active"]',
       ".tab-btn.active",
       "[data-tab].active",
-      '[data-tab][data-state="active"]'
-    ];
-    for (const sel of tabSelectors) {
-      let candidates;
-      try {
-        candidates = document.querySelectorAll(sel);
-      } catch {
-        continue;
-      }
-      for (const el of candidates) {
-        if (!isElementVisible(el)) continue;
-        const label = (el.textContent || "").replace(/\s+/g, " ").trim();
-        if (label) return { label: label.slice(0, 80), selector: buildSelector(el) };
-      }
+      '[data-tab][data-state="active"]',
+      '[aria-current="page"]',
+      '[aria-current="true"]'
+    ].join(", ");
+
+    let candidates;
+    try {
+      candidates = document.querySelectorAll(combinedSelector);
+    } catch {
+      return null;
     }
 
-    try {
-      const currentItems = document.querySelectorAll('[aria-current="page"], [aria-current="true"]');
-      for (const el of currentItems) {
-        if (!isElementVisible(el)) continue;
-        const label = (el.textContent || "").replace(/\s+/g, " ").trim();
-        if (label && label.length <= 40) {
-          return { label, selector: buildSelector(el) };
-        }
-      }
-    } catch {
-      // ignore
+    const items = [];
+    const seenLabels = new Set();
+    for (const el of candidates) {
+      if (!isElementVisible(el)) continue;
+      const label = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (!label || label.length > 48) continue;
+      const key = label.toLowerCase();
+      if (seenLabels.has(key)) continue;
+      seenLabels.add(key);
+      items.push({ label, selector: buildSelector(el) });
+      if (items.length >= 3) break;
     }
-    return null;
+
+    if (items.length === 0) return null;
+    const out = {
+      label: items.map((i) => i.label).join(" / "),
+      selector: items[items.length - 1].selector
+    };
+    if (items.length > 1) {
+      out.selectors = items.map((i) => i.selector);
+    }
+    return out;
   }
 
   function findNearestHeading(el) {
@@ -2534,15 +2557,22 @@
     if (!note) return;
     state.hidden = false;
 
-    if (note.tab?.selector) {
+    const tabSelectors = Array.isArray(note.tab?.selectors) && note.tab.selectors.length > 0
+      ? note.tab.selectors
+      : note.tab?.selector
+        ? [note.tab.selector]
+        : [];
+    for (const sel of tabSelectors) {
       try {
-        const tabBtn = document.querySelector(note.tab.selector);
-        if (
+        const tabBtn = document.querySelector(sel);
+        const alreadyActive =
           tabBtn &&
-          tabBtn.getAttribute("aria-selected") !== "true" &&
-          tabBtn.getAttribute("data-state") !== "active" &&
-          !tabBtn.classList.contains("active")
-        ) {
+          (tabBtn.getAttribute("aria-selected") === "true" ||
+            tabBtn.getAttribute("data-state") === "active" ||
+            tabBtn.getAttribute("aria-current") === "page" ||
+            tabBtn.getAttribute("aria-current") === "true" ||
+            tabBtn.classList.contains("active"));
+        if (tabBtn && !alreadyActive) {
           tabBtn.click();
         }
       } catch {
@@ -3191,8 +3221,36 @@
           if (Object.keys(a).length > 0) item.a = a;
         }
         if (n.tab?.label) {
-          item.tab = { l: String(n.tab.label).slice(0, 80) };
+          item.tab = { l: String(n.tab.label).slice(0, 120) };
           if (n.tab.selector) item.tab.s = String(n.tab.selector).slice(0, 200);
+          if (Array.isArray(n.tab.selectors) && n.tab.selectors.length > 1) {
+            item.tab.ss = n.tab.selectors.slice(0, 3).map((s) => String(s).slice(0, 200));
+          }
+        }
+        if (n.ephemeral) item.ep = 1;
+        if (n.region && typeof n.region === "object") {
+          const rg = {};
+          if (
+            typeof n.region.x === "number" &&
+            typeof n.region.y === "number" &&
+            typeof n.region.w === "number" &&
+            typeof n.region.h === "number"
+          ) {
+            rg.b = [
+              Math.round(n.region.x),
+              Math.round(n.region.y),
+              Math.round(n.region.w),
+              Math.round(n.region.h)
+            ];
+          }
+          if (Array.isArray(n.region.elements) && n.region.elements.length > 0) {
+            rg.el = n.region.elements.slice(0, 6).map((el) => [
+              String(el.selector || "").slice(0, 200),
+              String(el.tag || "").slice(0, 32),
+              String(el.text || "").slice(0, 80)
+            ]);
+          }
+          if (Object.keys(rg).length > 0) item.rg = rg;
         }
         if (typeof n.relPos?.rx === "number" && typeof n.relPos?.ry === "number") {
           item.rp = [Number(n.relPos.rx.toFixed(4)), Number(n.relPos.ry.toFixed(4))];

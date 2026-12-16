@@ -39,9 +39,21 @@ test("Stateless 1-link share codec round-trips and matches browser CompressionSt
         num: 2,
         author: "agent",
         status: "addressed",
+        ephemeral: true,
         text: "Bump button contrast.",
         reply: "Darkened text to #0F172A.",
         anchor: { selector: "#cta", tag: "button", heading: "Pricing", text: "Start" },
+        tab: { label: "Data / Invoices", selector: "#tab-inv", selectors: ["#nav-data", "#tab-inv"] },
+        region: {
+          x: 100,
+          y: 200,
+          w: 240,
+          h: 90,
+          elements: [
+            { selector: "#cta", tag: "button", text: "Start" },
+            { selector: "#secondary", tag: "button", text: "Learn more" }
+          ]
+        },
         relPos: { rx: 0.5, ry: 0.5 },
         pagePos: { x: 420, y: 260 }
       },
@@ -71,6 +83,11 @@ test("Stateless 1-link share codec round-trips and matches browser CompressionSt
   assert.equal(decoded.notes[1].author, "agent");
   assert.equal(decoded.notes[1].status, "addressed");
   assert.equal(decoded.notes[1].reply, "Darkened text to #0F172A.");
+  assert.equal(decoded.notes[1].ephemeral, true);
+  assert.deepEqual(decoded.notes[1].tab.selectors, ["#nav-data", "#tab-inv"]);
+  assert.equal(decoded.notes[1].region.w, 240);
+  assert.equal(decoded.notes[1].region.elements.length, 2);
+  assert.equal(decoded.notes[1].region.elements[1].selector, "#secondary");
 
   // 2. Interop check: Browser DecompressionStream("gzip") decodes Node-encoded fragment
   const gzBytes = fromBase64Url(fragment);

@@ -413,7 +413,16 @@
           const num = Number(item.num) || idx + 1;
           const author = item.au === "a" || item.au === "agent" ? "agent" : "human";
           const status = item.s === "a" || item.s === "addressed" ? "addressed" : "open";
-          return {
+          const tab = item.tab?.l
+            ? {
+                label: String(item.tab.l),
+                selector: String(item.tab.s || ""),
+                ...(Array.isArray(item.tab.ss) && item.tab.ss.length > 1
+                  ? { selectors: item.tab.ss.map((s) => String(s)) }
+                  : {})
+              }
+            : null;
+          const expanded = {
             id: `shared-${num}-${idx}`,
             num,
             author,
@@ -431,9 +440,7 @@
               text: String(item.a?.txt || ""),
               html: String(item.a?.html || "")
             },
-            tab: item.tab?.l
-              ? { label: String(item.tab.l), selector: String(item.tab.s || "") }
-              : null,
+            tab,
             relPos: Array.isArray(item.rp)
               ? { rx: Number(item.rp[0]) || 0.5, ry: Number(item.rp[1]) || 0.5 }
               : { rx: 0.5, ry: 0.5 },
@@ -441,10 +448,34 @@
               ? { x: Number(item.pp[0]) || 60, y: Number(item.pp[1]) || 60 }
               : { x: 60, y: 60 }
           };
+          if (item.ep) expanded.ephemeral = true;
+          if (item.rg && typeof item.rg === "object") {
+            const region = {};
+            if (Array.isArray(item.rg.b) && item.rg.b.length === 4) {
+              region.x = Number(item.rg.b[0]) || 0;
+              region.y = Number(item.rg.b[1]) || 0;
+              region.w = Number(item.rg.b[2]) || 0;
+              region.h = Number(item.rg.b[3]) || 0;
+            }
+            if (Array.isArray(item.rg.el)) {
+              region.elements = item.rg.el
+                .filter((e) => Array.isArray(e))
+                .map((e) => ({
+                  selector: String(e[0] || ""),
+                  tag: String(e[1] || ""),
+                  text: String(e[2] || "")
+                }));
+            }
+            if (Object.keys(region).length > 0) expanded.region = region;
+          }
+          return expanded;
         });
+        const hashRoute = /^#!?\/.*/.test(parsed.hash || "") ? parsed.hash : "";
         return {
           url,
-          pageKey: parsed.protocol === "file:" ? parsed.pathname : `${parsed.origin}${parsed.pathname}`,
+          pageKey: parsed.protocol === "file:"
+            ? parsed.pathname + hashRoute
+            : `${parsed.origin}${parsed.pathname}${hashRoute}`,
           hostLabel: parsed.protocol === "file:" ? "Local file" : parsed.host,
           isPublic: isPublicUrl(url),
           round: Number(raw.r) || 1,
@@ -479,6 +510,7 @@
           }
           lines.push("");
           if (n.reply) lines.push(`- **Agent reply**: ${n.reply}`);
+          if (n.ephemeral) lines.push(`- **Context**: ephemeral popover / overlay`);
           if (n.anchor?.heading) lines.push(`- **Section**: ${n.anchor.heading}`);
           if (n.anchor?.selector) {
             const rx = `${Math.round((n.relPos?.rx ?? 0.5) * 100)}%`;
@@ -487,6 +519,12 @@
           }
           if (n.anchor?.text) lines.push(`- **Element text**: "${n.anchor.text}"`);
           if (n.anchor?.html) lines.push(`- **HTML snippet**: \`${n.anchor.html.replace(/`/g, "'")}\``);
+          if (Array.isArray(n.region?.elements) && n.region.elements.length > 0) {
+            const summary = n.region.elements
+              .map((e) => (e.text ? `\`${e.selector}\` ("${e.text.slice(0, 48)}")` : `\`${e.selector}\``))
+              .join("; ");
+            lines.push(`- **Region elements**: ${summary}`);
+          }
           lines.push("");
         };
 
@@ -602,10 +640,17 @@
                   const pillText = n.status === "addressed" ? `${prefix}${n.num}✓` : `${prefix}${n.num}`;
                   const badgeCls = n.status === "open" && n.author === "agent" ? "open agent" : n.status;
                   const rightMeta = n.tab?.label || n.anchor?.heading || n.anchor?.selector || "";
+                  const ctxBadges = [
+                    n.ephemeral ? `<span style="font:500 10px/1 var(--font-mono);color:var(--muted);background:var(--subtle);border:1px solid var(--border);padding:2px 6px;border-radius:4px;">popover</span>` : "",
+                    n.region ? `<span style="font:500 10px/1 var(--font-mono);color:var(--muted);background:var(--subtle);border:1px solid var(--border);padding:2px 6px;border-radius:4px;">region${n.region.elements?.length ? ` · ${n.region.elements.length}` : ""}</span>` : ""
+                  ].filter(Boolean).join(" ");
+                  const regionHtml = Array.isArray(n.region?.elements) && n.region.elements.length > 0
+                    ? `<span>Region: ${n.region.elements.map((e) => `<code>${esc(e.selector)}</code>`).join(" ")}</span>`
+                    : "";
                   return `
                     <article class="note-card ${badgeCls}">
                       <div class="note-top">
-                        <span class="pill ${badgeCls}">${pillText}</span>
+                        <span style="display:inline-flex;align-items:center;gap:6px;"><span class="pill ${badgeCls}">${pillText}</span>${ctxBadges}</span>
                         <span class="note-meta" title="${esc(rightMeta)}">${esc(rightMeta)}</span>
                       </div>
                       <div class="note-text">${esc(n.text || "(empty)")}</div>
@@ -615,9 +660,10 @@
                           : ""
                       }
                       ${
-                        n.anchor?.selector || n.anchor?.text
+                        n.anchor?.selector || n.anchor?.text || regionHtml
                           ? `<div class="note-anchor">
                               ${n.anchor?.selector ? `<span>Element: <code>${esc(n.anchor.selector)}</code></span>` : ""}
+                              ${regionHtml}
                               ${n.anchor?.text ? `<span>Text: “${esc(n.anchor.text.slice(0, 90))}”</span>` : ""}
                             </div>`
                           : ""

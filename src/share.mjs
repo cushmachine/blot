@@ -71,8 +71,9 @@ export function isPubliclyReachableUrl(urlStr) {
 
 export function getPageKeyFromUrl(urlStr) {
   const u = new URL(urlStr);
-  if (u.protocol === "file:") return u.pathname;
-  return `${u.origin}${u.pathname}`;
+  const hashRoute = /^#!?\/.*/.test(u.hash || "") ? u.hash : "";
+  if (u.protocol === "file:") return u.pathname + hashRoute;
+  return `${u.origin}${u.pathname}${hashRoute}`;
 }
 
 export function compactSharePayload({ url, round = 1, notes = [] }) {
@@ -101,8 +102,36 @@ export function compactSharePayload({ url, round = 1, notes = [] }) {
         if (Object.keys(a).length > 0) item.a = a;
       }
       if (n.tab?.label) {
-        item.tab = { l: String(n.tab.label).slice(0, 80) };
+        item.tab = { l: String(n.tab.label).slice(0, 120) };
         if (n.tab.selector) item.tab.s = String(n.tab.selector).slice(0, 200);
+        if (Array.isArray(n.tab.selectors) && n.tab.selectors.length > 1) {
+          item.tab.ss = n.tab.selectors.slice(0, 3).map((s) => String(s).slice(0, 200));
+        }
+      }
+      if (n.ephemeral) item.ep = 1;
+      if (n.region && typeof n.region === "object") {
+        const rg = {};
+        if (
+          typeof n.region.x === "number" &&
+          typeof n.region.y === "number" &&
+          typeof n.region.w === "number" &&
+          typeof n.region.h === "number"
+        ) {
+          rg.b = [
+            Math.round(n.region.x),
+            Math.round(n.region.y),
+            Math.round(n.region.w),
+            Math.round(n.region.h)
+          ];
+        }
+        if (Array.isArray(n.region.elements) && n.region.elements.length > 0) {
+          rg.el = n.region.elements.slice(0, 6).map((el) => [
+            String(el.selector || "").slice(0, 200),
+            String(el.tag || "").slice(0, 32),
+            String(el.text || "").slice(0, 80)
+          ]);
+        }
+        if (Object.keys(rg).length > 0) item.rg = rg;
       }
       if (typeof n.relPos?.rx === "number" && typeof n.relPos?.ry === "number") {
         item.rp = [Number(n.relPos.rx.toFixed(4)), Number(n.relPos.ry.toFixed(4))];
@@ -148,7 +177,16 @@ export function expandSharePayload(raw) {
     const pagePos = Array.isArray(item.pp)
       ? { x: Number(item.pp[0]) || 60, y: Number(item.pp[1]) || 60 }
       : { x: 60, y: 60 };
-    return {
+    const tab = item.tab?.l
+      ? {
+          label: String(item.tab.l),
+          selector: String(item.tab.s || ""),
+          ...(Array.isArray(item.tab.ss) && item.tab.ss.length > 1
+            ? { selectors: item.tab.ss.map((s) => String(s)) }
+            : {})
+        }
+      : null;
+    const expanded = {
       id: `shared-${num}-${idx}`,
       num,
       author,
@@ -160,10 +198,31 @@ export function expandSharePayload(raw) {
       createdAt: now,
       updatedAt: now,
       anchor,
-      tab: item.tab?.l ? { label: String(item.tab.l), selector: String(item.tab.s || "") } : null,
+      tab,
       relPos,
       pagePos
     };
+    if (item.ep) expanded.ephemeral = true;
+    if (item.rg && typeof item.rg === "object") {
+      const region = {};
+      if (Array.isArray(item.rg.b) && item.rg.b.length === 4) {
+        region.x = Number(item.rg.b[0]) || 0;
+        region.y = Number(item.rg.b[1]) || 0;
+        region.w = Number(item.rg.b[2]) || 0;
+        region.h = Number(item.rg.b[3]) || 0;
+      }
+      if (Array.isArray(item.rg.el)) {
+        region.elements = item.rg.el
+          .filter((e) => Array.isArray(e))
+          .map((e) => ({
+            selector: String(e[0] || ""),
+            tag: String(e[1] || ""),
+            text: String(e[2] || "")
+          }));
+      }
+      if (Object.keys(region).length > 0) expanded.region = region;
+    }
+    return expanded;
   });
 
   const parsedUrl = new URL(url);
