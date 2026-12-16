@@ -104,3 +104,73 @@ test("Blot server, overlay injection, sidecar sync, reply CLI, and round archivi
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("Sidecar extracts ephemeral/region snapshots to disk and embeds context in Markdown", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "blot-snap-"));
+  const demoHtml = path.join(tmpDir, "app.html");
+  fs.writeFileSync(demoHtml, "<!DOCTYPE html><html><body><div id='menu'></div></body></html>\n", "utf8");
+
+  const server = createServer(tmpDir);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // Minimal valid 1x1 JPEG bytes encoded as base64
+  const fakeJpegB64 = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+
+  try {
+    const put = await fetch(`${base}/__blot/notes?file=app.html`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        round: 1,
+        notes: [
+          {
+            id: "n-pop",
+            num: 1,
+            status: "open",
+            ephemeral: true,
+            text: "Popover menu clips on narrow viewports.",
+            anchor: { selector: "#menu", tag: "div", text: "Export CSV", html: "<div id='menu'>Export CSV</div>" },
+            region: {
+              x: 100,
+              y: 120,
+              w: 220,
+              h: 90,
+              elements: [
+                { selector: "#export-csv", tag: "button", text: "Export CSV" },
+                { selector: "#export-pdf", tag: "button", text: "Export PDF" }
+              ]
+            },
+            snapshot: `data:image/jpeg;base64,${fakeJpegB64}`,
+            relPos: { rx: 0.5, ry: 0.5 },
+            updatedAt: "2026-12-16T12:00:00.000Z"
+          }
+        ],
+        archive: []
+      })
+    });
+    assert.equal(put.status, 200);
+
+    const imgPath = path.join(tmpDir, "app-c1.jpg");
+    const jsonPath = path.join(tmpDir, "app.notes.json");
+    const mdPath = path.join(tmpDir, "app.notes.md");
+
+    assert.equal(fs.existsSync(imgPath), true);
+    assert.equal(fs.readFileSync(imgPath).toString("base64"), fakeJpegB64);
+
+    const savedJson = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+    assert.equal(savedJson.notes[0].snapshotFile, "app-c1.jpg");
+    assert.equal(savedJson.notes[0].snapshot, undefined);
+    assert.equal(savedJson.notes[0].ephemeral, true);
+    assert.equal(savedJson.notes[0].region.elements.length, 2);
+
+    const savedMd = fs.readFileSync(mdPath, "utf8");
+    assert.match(savedMd, /- \*\*Context\*\*: ephemeral popover \/ overlay/);
+    assert.match(savedMd, /- \*\*Region elements\*\*: `#export-csv` \("Export CSV"\); `#export-pdf` \("Export PDF"\)/);
+    assert.match(savedMd, /- \*\*Snapshot\*\*: !\[C1 snapshot\]\(\.\/app-c1\.jpg\)/);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

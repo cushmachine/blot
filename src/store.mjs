@@ -213,6 +213,9 @@ function formatNoteBlock(n, lines) {
   if (n.reply && n.reply.trim()) {
     lines.push(`- **Agent reply**: ${n.reply.replace(/\s+/g, " ").trim()}`);
   }
+  if (n.ephemeral) {
+    lines.push(`- **Context**: ephemeral popover / overlay`);
+  }
   if (n.anchor?.heading) {
     lines.push(`- **Section**: ${n.anchor.heading}`);
   }
@@ -226,6 +229,18 @@ function formatNoteBlock(n, lines) {
   }
   if (n.anchor?.html) {
     lines.push(`- **HTML snippet**: \`${n.anchor.html.replace(/\s+/g, " ").replace(/`/g, "'").trim()}\``);
+  }
+  if (Array.isArray(n.region?.elements) && n.region.elements.length > 0) {
+    const summary = n.region.elements
+      .map((e) => {
+        const txt = e.text ? String(e.text).replace(/\s+/g, " ").trim().slice(0, 48) : "";
+        return txt ? `\`${e.selector}\` ("${txt}")` : `\`${e.selector}\``;
+      })
+      .join("; ");
+    lines.push(`- **Region elements**: ${summary}`);
+  }
+  if (n.snapshotFile) {
+    lines.push(`- **Snapshot**: ![${prefix}${n.num} snapshot](./${n.snapshotFile})`);
   }
   if (n.updatedAt) {
     lines.push(`- **Updated**: ${n.updatedAt}`);
@@ -294,6 +309,26 @@ export function formatNotesMarkdown(record, jsonFileName) {
   return lines.join("\n");
 }
 
+const SNAPSHOT_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i;
+
+function extractSnapshotsToDisk(notes, paths) {
+  const dir = path.dirname(paths.jsonPath);
+  const base = path.basename(paths.jsonPath, ".notes.json");
+  for (const n of notes || []) {
+    if (!n || typeof n.snapshot !== "string") continue;
+    const match = SNAPSHOT_DATA_URL_RE.exec(n.snapshot.trim());
+    if (match) {
+      const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+      const prefix = n.author === "agent" ? "a" : "c";
+      const filename = `${base}-${prefix}${n.num}.${ext}`;
+      const absImg = path.join(dir, filename);
+      fs.writeFileSync(absImg, Buffer.from(match[2], "base64"));
+      n.snapshotFile = filename;
+    }
+    delete n.snapshot;
+  }
+}
+
 export function writeSidecar(inputPath, payload, rootDir = process.cwd()) {
   const paths = resolveArtifactPaths(inputPath, rootDir);
   if (!paths) throw new Error("Invalid file path outside served directory.");
@@ -310,6 +345,11 @@ export function writeSidecar(inputPath, payload, rootDir = process.cwd()) {
     if (fs.existsSync(paths.jsonPath)) fs.unlinkSync(paths.jsonPath);
     if (fs.existsSync(paths.mdPath)) fs.unlinkSync(paths.mdPath);
     return { paths, record, removed: true };
+  }
+
+  extractSnapshotsToDisk(record.notes, paths);
+  for (const entry of record.archive) {
+    extractSnapshotsToDisk(entry.notes, paths);
   }
 
   fs.writeFileSync(paths.jsonPath, JSON.stringify(record, null, 2) + "\n", "utf8");

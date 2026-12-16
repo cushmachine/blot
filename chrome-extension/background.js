@@ -106,6 +106,15 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === "BLOT_CAPTURE_TAB") {
+    const winId = sender.tab?.windowId;
+    chrome.tabs
+      .captureVisibleTab(winId, { format: "png" })
+      .then((dataUrl) => sendResponse({ ok: true, dataUrl }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "Capture failed" }));
+    return true;
+  }
+
   if (msg?.type !== "BLOT_OPEN_SHARED") return;
 
   (async () => {

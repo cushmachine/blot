@@ -9,6 +9,7 @@ Drop high-contrast Acid Lime notes directly onto any webpage, dev server (`local
 ## Why Blot?
 
 - **Built for AI coding loops**: Every note captures the exact active tab, nearest section heading, shortest CSS/SVG selector, relative offset, visible text, and clipped HTML snippet — not brittle pixel coordinates.
+- **SPA, multi-tab & popover durable**: Tracks `history.pushState` / `replaceState` / hash routes and Radix/Shadcn/ARIA tabs cleanly with zero ghost pins across views. Pinning inside dropdowns/popovers shields the click so the menu stays open while you type, auto-captures a cropped JPEG snapshot (saved beside `.notes.md` when synced), and lets you **click** to pin one element or **drag** a box to capture a multi-element region + snapshot.
 - **100% local & zero telemetry**: Minimal Chrome permissions (`activeTab`, `scripting`, `storage`, plus a single-page bridge on Blot's own static share landing page). Blot never reads any page until you click its icon.
 - **Four ways to close the loop with agents**:
   - **Two-way & AI-initiated critiques**:
@@ -61,7 +62,7 @@ Blot automatically discovers `*.notes.json` sidecars across the host's workspace
 | Shortcut / Action | Behavior |
 | --- | --- |
 | `Option+Shift+C` / toolbar icon | Toggle Blot ON / OFF on the active tab |
-| `C` | Toggle Pin mode (hover shows target element & tag) |
+| `C` | Toggle Pin mode (**click** to pin one element, or **drag** a box to capture a region + cropped snapshot) |
 | `Enter` / `Shift+Enter` | Save & collapse note / insert newline |
 | `H` | Hide / show bubbles for clean screenshots or screen-shares |
 | Drag any bubble | Reposition and re-anchor to a new element |

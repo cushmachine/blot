@@ -30,13 +30,19 @@
   const supportsFolderPicker =
     !isServerBacked && typeof window.showDirectoryPicker === "function";
 
+  function getHashRoute() {
+    const h = String(location.hash || "");
+    return /^#!?\/.*/.test(h) ? h : "";
+  }
+
   function getPageKey() {
     if (targetFile) return targetFile;
-    if (location.protocol === "file:") return location.pathname;
-    return `${location.origin}${location.pathname}`;
+    if (location.protocol === "file:") return location.pathname + getHashRoute();
+    return `${location.origin}${location.pathname}${getHashRoute()}`;
   }
 
   function getSidecarBaseName() {
+    const hashRoute = getHashRoute();
     if (targetFile) {
       const name = targetFile.split("/").pop() || "page";
       return name.replace(/\.html?$/i, "");
@@ -45,10 +51,10 @@
       const parts = decodeURIComponent(location.pathname).split("/").filter(Boolean);
       const file = (parts.pop() || "page").replace(/\.html?$/i, "") || "page";
       const parent = parts.pop() || "";
-      const combined = parent ? `${parent}-${file}` : file;
-      return combined.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-|-$/g, "") || "page";
+      const combined = `${parent ? `${parent}-${file}` : file}${hashRoute}`;
+      return combined.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "page";
     }
-    const raw = `${location.host}${location.pathname}`
+    const raw = `${location.host}${location.pathname}${hashRoute}`
       .replace(/^\/+|\/+$/g, "")
       .replace(/[^a-zA-Z0-9._-]+/g, "-")
       .replace(/-+/g, "-")
@@ -56,12 +62,20 @@
     return raw || "page";
   }
 
-  const pageKey = getPageKey();
-  const storageKey = `blot:${pageKey}`;
-  const shareStorageKey = `blot:share:${pageKey}`;
+  let pageKey = "";
+  let storageKey = "";
+  let shareStorageKey = "";
+  let sidecarBase = "";
   const presetStorageKey = "blot:preset";
-  const sidecarBase = getSidecarBaseName();
   const SHARE_BASE_URL = "https://cushmachine.github.io/blot/s";
+
+  function refreshPageIdentity() {
+    pageKey = getPageKey();
+    storageKey = `blot:${pageKey}`;
+    shareStorageKey = `blot:share:${pageKey}`;
+    sidecarBase = getSidecarBaseName();
+  }
+  refreshPageIdentity();
 
   const COLOR_PRESETS = {
     lime: {
@@ -210,6 +224,30 @@
       border: 2px solid var(--pin-ring);
       background: var(--pin-tint);
       box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.22);
+    }
+
+    .drag-box {
+      position: fixed;
+      pointer-events: none;
+      border-radius: 6px;
+      border: 2px dashed var(--pin-ring);
+      background: var(--pin-tint);
+      box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.14);
+      display: none;
+      z-index: 25;
+    }
+
+    .drag-tag {
+      position: absolute;
+      left: -1px;
+      top: -22px;
+      white-space: nowrap;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: #0f172a;
+      color: var(--pin-bg);
+      font: 500 11px/1.35 var(--font-mono);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
     }
 
     .pins-layer {
@@ -374,6 +412,43 @@
       background: #fff3dc;
       padding: 2px 6px;
       border-radius: 4px;
+    }
+
+    .ctx-tag {
+      font: 500 10px/1 var(--font-mono);
+      color: var(--ink-muted);
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      padding: 2px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .pop-thumb-wrap {
+      margin-bottom: 6px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--subtle);
+      display: none;
+    }
+
+    .pop-thumb {
+      display: block;
+      width: 100%;
+      max-height: 136px;
+      object-fit: cover;
+    }
+
+    .note-row-thumb {
+      display: block;
+      width: 100%;
+      max-height: 92px;
+      object-fit: cover;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      margin-top: 6px;
+      background: var(--subtle);
     }
 
     .popover ::slotted(textarea) {
@@ -714,7 +789,7 @@
     }
 
     @media print {
-      .dock, .drawer, .popover, .tooltip, .hover-box, .selected-box { display: none !important; }
+      .dock, .drawer, .popover, .tooltip, .hover-box, .selected-box, .drag-box { display: none !important; }
     }
   `;
   shadow.appendChild(style);
@@ -730,6 +805,13 @@
   hoverBox.appendChild(hoverTag);
   shadow.appendChild(hoverBox);
 
+  const dragBox = document.createElement("div");
+  dragBox.className = "drag-box";
+  const dragTag = document.createElement("div");
+  dragTag.className = "drag-tag";
+  dragBox.appendChild(dragTag);
+  shadow.appendChild(dragBox);
+
   const pinsLayer = document.createElement("div");
   pinsLayer.className = "pins-layer";
   shadow.appendChild(pinsLayer);
@@ -744,10 +826,12 @@
     <div class="popover-head">
       <span class="popover-head-left">
         <span class="note-pill" id="popId">C1</span>
-        <span class="drift-tag" id="popUnanchored" style="display:none;">moved</span>
+        <span class="drift-tag" id="popUnanchored" style="display:none;">off-view</span>
+        <span class="ctx-tag" id="popCtxTag" style="display:none;"></span>
       </span>
       <button type="button" class="icon-btn" id="popClose" title="Save & close (Enter)" aria-label="Done">${ICONS.close}</button>
     </div>
+    <div class="pop-thumb-wrap" id="popThumbWrap"><img class="pop-thumb" id="popThumb" alt="Captured snapshot" /></div>
     <slot name="note-editor"></slot>
     <div class="agent-reply-box" id="popReplyBox">
       <div class="agent-reply-label">Agent</div>
@@ -810,7 +894,7 @@
   const dock = document.createElement("div");
   dock.className = "dock";
   dock.innerHTML = `
-    <button type="button" class="dock-btn" id="btnPin">Pin <span class="kbd">C</span></button>
+    <button type="button" class="dock-btn" id="btnPin" title="Click an element or drag a region (C)">Pin <span class="kbd">C</span></button>
     <span class="dock-sep"></span>
     <button type="button" class="dock-btn" id="btnDrawer">Notes <span id="dockCount">0</span><span class="dot-addressed" id="dockAddressedDot" style="display:none;"></span></button>
     <button type="button" class="dock-btn" id="btnHide">Hide <span class="kbd">H</span></button>
@@ -820,6 +904,9 @@
 
   const popIdEl = shadow.getElementById("popId");
   const popUnanchoredEl = shadow.getElementById("popUnanchored");
+  const popCtxTagEl = shadow.getElementById("popCtxTag");
+  const popThumbWrapEl = shadow.getElementById("popThumbWrap");
+  const popThumbEl = shadow.getElementById("popThumb");
   const popAnchorEl = shadow.getElementById("popAnchor");
   const popReplyBox = shadow.getElementById("popReplyBox");
   const popReplyText = shadow.getElementById("popReplyText");
@@ -885,6 +972,205 @@
 
   function isOwnElement(el) {
     return !el || el === host || host.contains(el);
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected || isOwnElement(el)) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) {
+        return false;
+      }
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  function findEphemeralContainer(el) {
+    const SEMANTIC_OVERLAY_SEL =
+      '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], ' +
+      "[popover], dialog, [data-radix-popper-content-wrapper], [data-floating-ui-portal], " +
+      "[data-headlessui-state], .MuiPopover-root, .MuiModal-root, .tippy-box, [data-sonner-toast]";
+
+    let cur = el;
+    let semanticMatch = null;
+    let heuristicMatch = null;
+
+    while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement) {
+      if (isOwnElement(cur)) return null;
+      if (cur.matches?.(SEMANTIC_OVERLAY_SEL)) {
+        semanticMatch = cur;
+      } else if (!heuristicMatch) {
+        const tag = cur.tagName;
+        if (tag !== "HEADER" && tag !== "NAV" && tag !== "FOOTER" && tag !== "ASIDE") {
+          try {
+            const cs = window.getComputedStyle(cur);
+            if (cs.position === "fixed" || cs.position === "absolute") {
+              const z = Number.parseInt(cs.zIndex, 10);
+              if (!Number.isNaN(z) && z >= 10) {
+                const r = cur.getBoundingClientRect();
+                const isTopBar = r.top <= 4 && r.width >= window.innerWidth * 0.85 && r.height < 120;
+                const isFullPage = r.height >= window.innerHeight * 0.9 && r.width >= window.innerWidth * 0.9;
+                if (!isTopBar && !isFullPage && r.width > 0 && r.height > 0) {
+                  heuristicMatch = cur;
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+      cur = cur.parentElement;
+    }
+
+    return semanticMatch || heuristicMatch;
+  }
+
+  function isSafeImageDataUrl(url) {
+    return typeof url === "string" && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(url);
+  }
+
+  function dataUrlToBytes(dataUrl) {
+    const m = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(dataUrl || ""));
+    if (!m) return null;
+    const rawExt = m[1].toLowerCase();
+    const ext = rawExt === "jpeg" ? "jpg" : rawExt;
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return { ext, bytes };
+  }
+
+  async function captureCroppedSnapshot(rect) {
+    if (
+      typeof chrome === "undefined" ||
+      !chrome.runtime?.sendMessage ||
+      !rect ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    ) {
+      return "";
+    }
+
+    const pad = 24;
+    const left = Math.max(0, rect.left - pad);
+    const top = Math.max(0, rect.top - pad);
+    const right = Math.min(window.innerWidth, rect.left + rect.width + pad);
+    const bottom = Math.min(window.innerHeight, rect.top + rect.height + pad);
+    const cssW = Math.max(1, right - left);
+    const cssH = Math.max(1, bottom - top);
+
+    const prevVis = host.style.visibility;
+    host.style.visibility = "hidden";
+    try {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const resp = await new Promise((resolve) => {
+        try {
+          chrome.runtime.sendMessage({ type: "BLOT_CAPTURE_TAB" }, (res) => {
+            if (chrome.runtime.lastError) return resolve(null);
+            resolve(res || null);
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+      host.style.visibility = prevVis;
+
+      if (!resp?.ok || !isSafeImageDataUrl(resp.dataUrl)) return "";
+
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = resp.dataUrl;
+      });
+
+      const scaleX = img.naturalWidth / Math.max(1, window.innerWidth);
+      const scaleY = img.naturalHeight / Math.max(1, window.innerHeight);
+      const sx = Math.max(0, Math.round(left * scaleX));
+      const sy = Math.max(0, Math.round(top * scaleY));
+      const sw = Math.max(1, Math.min(img.naturalWidth - sx, Math.round(cssW * scaleX)));
+      const sh = Math.max(1, Math.min(img.naturalHeight - sy, Math.round(cssH * scaleY)));
+
+      const maxOutW = 480;
+      const outW = Math.max(1, Math.min(maxOutW, Math.round(cssW * Math.min(scaleX, 1.5))));
+      const outH = Math.max(1, Math.round((sh / sw) * outW));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+      const jpeg = canvas.toDataURL("image/jpeg", 0.78);
+      return isSafeImageDataUrl(jpeg) ? jpeg : "";
+    } catch {
+      host.style.visibility = prevVis;
+      return "";
+    }
+  }
+
+  function collectElementsInRect(boxRect) {
+    const MEANINGFUL_SEL =
+      "button, a, h1, h2, h3, h4, h5, h6, input, textarea, select, label, li, th, td, p, img, svg, " +
+      '[role="button"], [role="tab"], [role="menuitem"], [role="option"], [data-node-id], [data-edge-id]';
+
+    const boxArea = Math.max(1, boxRect.width * boxRect.height);
+    const hits = [];
+    const seen = new Set();
+
+    const addIfIntersecting = (el) => {
+      if (!el || seen.has(el) || el === document.body || el === document.documentElement) return;
+      if (!isElementVisible(el)) return;
+      const r = el.getBoundingClientRect();
+      const ix = Math.max(0, Math.min(boxRect.right, r.right) - Math.max(boxRect.left, r.left));
+      const iy = Math.max(0, Math.min(boxRect.bottom, r.bottom) - Math.max(boxRect.top, r.top));
+      const interArea = ix * iy;
+      if (interArea <= 0) return;
+      const elArea = Math.max(1, r.width * r.height);
+      if (elArea > boxArea * 6 && interArea / elArea < 0.15) return;
+      seen.add(el);
+      hits.push({ el, interArea, elArea, top: r.top, left: r.left });
+    };
+
+    try {
+      for (const el of document.querySelectorAll(MEANINGFUL_SEL)) {
+        addIfIntersecting(el);
+      }
+    } catch {
+      // ignore
+    }
+
+    // Also sample a 3x3 grid inside the box so custom <div> cards/controls are never missed
+    for (let gx = 0; gx < 3; gx += 1) {
+      for (let gy = 0; gy < 3; gy += 1) {
+        const px = boxRect.left + boxRect.width * ((gx + 0.5) / 3);
+        const py = boxRect.top + boxRect.height * ((gy + 0.5) / 3);
+        const el = findUnderlyingElement(px, py);
+        addIfIntersecting(el);
+      }
+    }
+
+    // Remove ancestors when a tighter descendant is already captured
+    const filtered = hits.filter(
+      (item) => !hits.some((other) => other.el !== item.el && item.el.contains(other.el))
+    );
+
+    filtered.sort((a, b) => b.interArea - a.interArea || a.top - b.top || a.left - b.left);
+    const topItems = filtered.slice(0, 6);
+
+    return {
+      primaryEl: topItems[0]?.el || findUnderlyingElement(boxRect.left + boxRect.width / 2, boxRect.top + boxRect.height / 2),
+      elements: topItems.map(({ el }) => ({
+        selector: buildSelector(el),
+        tag: el.tagName ? el.tagName.toLowerCase() : "unknown",
+        text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 100)
+      }))
+    };
   }
 
   function findUnderlyingElement(clientX, clientY) {
@@ -964,15 +1250,40 @@
   }
 
   function detectActiveTab() {
-    const activeTab =
-      document.querySelector('[role="tab"][aria-selected="true"]') ||
-      document.querySelector(".tab-btn.active") ||
-      document.querySelector("[data-tab].active");
-    if (!activeTab) return null;
-    return {
-      label: (activeTab.textContent || "").replace(/\s+/g, " ").trim(),
-      selector: buildSelector(activeTab)
-    };
+    const tabSelectors = [
+      '[role="tab"][aria-selected="true"]',
+      '[role="tab"][data-state="active"]',
+      ".tab-btn.active",
+      "[data-tab].active",
+      '[data-tab][data-state="active"]'
+    ];
+    for (const sel of tabSelectors) {
+      let candidates;
+      try {
+        candidates = document.querySelectorAll(sel);
+      } catch {
+        continue;
+      }
+      for (const el of candidates) {
+        if (!isElementVisible(el)) continue;
+        const label = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (label) return { label: label.slice(0, 80), selector: buildSelector(el) };
+      }
+    }
+
+    try {
+      const currentItems = document.querySelectorAll('[aria-current="page"], [aria-current="true"]');
+      for (const el of currentItems) {
+        if (!isElementVisible(el)) continue;
+        const label = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (label && label.length <= 40) {
+          return { label, selector: buildSelector(el) };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
   }
 
   function findNearestHeading(el) {
@@ -1004,8 +1315,9 @@
     const ry = rect.height > 0 ? Math.min(1, Math.max(0, (clientY - rect.top) / rect.height)) : 0.5;
     const rawText = (el.textContent || "").replace(/\s+/g, " ").trim();
     const rawHtml = (el.outerHTML || "").replace(/\s+/g, " ").trim();
+    const ephemeralContainer = findEphemeralContainer(el);
 
-    return {
+    const result = {
       anchor: {
         selector: buildSelector(el),
         tag: el.tagName ? el.tagName.toLowerCase() : "unknown",
@@ -1022,22 +1334,34 @@
         viewportH: window.innerHeight
       }
     };
+    if (ephemeralContainer) result.ephemeral = true;
+    return result;
   }
 
   function findAnchoredElement(note) {
     const anchor = note?.anchor;
     if (!anchor) return null;
 
+    // Never bleed Tab A's pin onto Tab B
+    const curTab = detectActiveTab();
+    if (note.tab?.label && curTab?.label && note.tab.label !== curTab.label) {
+      return null;
+    }
+
     if (anchor.selector) {
       try {
         const direct = document.querySelector(anchor.selector);
-        if (direct && !isOwnElement(direct)) return direct;
+        if (direct && !isOwnElement(direct)) {
+          // If the exact element is still in the DOM (e.g. a hidden tab panel),
+          // return it only when visible — do NOT fall through to text-matching another tab.
+          return isElementVisible(direct) ? direct : null;
+        }
       } catch {
         // Invalid selector syntax — fall through to tag + text matching
       }
     }
 
-    // Resilient fallback (especially for AI-authored pins): match visible element by tag + text
+    // Resilient fallback (especially for AI-authored pins & shifted DOM): match visible element by tag + text
     const needle = String(anchor.text || "").replace(/\s+/g, " ").trim().toLowerCase();
     const tag = String(anchor.tag || "").trim().toLowerCase();
     if (!needle && !tag) return null;
@@ -1058,9 +1382,9 @@
     let bestScore = -1;
 
     for (const el of candidates) {
-      if (isOwnElement(el)) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) continue;
+      if (!isElementVisible(el)) continue;
+      // An ephemeral popover pin must only re-attach inside an open ephemeral overlay
+      if (note.ephemeral && !findEphemeralContainer(el)) continue;
 
       const elText = (el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
       if (needle) {
@@ -1095,6 +1419,24 @@
   }
 
   function computeNoteScreenPos(note) {
+    // Canvas-only region note (no specific element underneath)
+    if (note.region && (!note.anchor?.selector || note.anchor.selector === "body")) {
+      const curTab = detectActiveTab();
+      if (note.tab?.label && curTab?.label && note.tab.label !== curTab.label) {
+        return { visible: false, anchored: false, x: 0, y: 0, el: null };
+      }
+      if (note.ephemeral) {
+        return { visible: false, anchored: false, x: 0, y: 0, el: null };
+      }
+      return {
+        visible: true,
+        anchored: true,
+        x: (note.pagePos?.x || 60) - window.scrollX,
+        y: (note.pagePos?.y || 60) - window.scrollY,
+        el: null
+      };
+    }
+
     const el = findAnchoredElement(note);
     if (el) {
       const rect = el.getBoundingClientRect();
@@ -1111,17 +1453,10 @@
         el
       };
     }
-    const curTab = detectActiveTab();
-    if (note.tab?.label && curTab?.label && note.tab.label !== curTab.label) {
-      return { visible: false, anchored: false, x: 0, y: 0, el: null };
-    }
-    return {
-      visible: true,
-      anchored: false,
-      x: (note.pagePos?.x || 60) - window.scrollX,
-      y: (note.pagePos?.y || 60) - window.scrollY,
-      el: null
-    };
+
+    // Never render ghost pins at stale pixel coordinates when the target is closed or off-view.
+    // The note stays safely accessible in the Notes drawer (with its captured snapshot if any).
+    return { visible: false, anchored: false, x: 0, y: 0, el: null };
   }
 
   // --- Highlight Helpers ---
@@ -1200,6 +1535,7 @@
       }
       lines.push("");
       if (n.reply) lines.push(`- **Agent reply**: ${n.reply}`);
+      if (n.ephemeral) lines.push(`- **Context**: ephemeral popover / overlay`);
       if (n.anchor?.heading) lines.push(`- **Section**: ${n.anchor.heading}`);
       if (n.anchor?.selector) {
         const rx = `${Math.round((n.relPos?.rx ?? 0.5) * 100)}%`;
@@ -1208,6 +1544,15 @@
       }
       if (n.anchor?.text) lines.push(`- **Element text**: "${n.anchor.text}"`);
       if (n.anchor?.html) lines.push(`- **HTML snippet**: \`${n.anchor.html.replace(/`/g, "'")}\``);
+      if (Array.isArray(n.region?.elements) && n.region.elements.length > 0) {
+        const summary = n.region.elements
+          .map((e) => (e.text ? `\`${e.selector}\` ("${e.text.slice(0, 48)}")` : `\`${e.selector}\``))
+          .join("; ");
+        lines.push(`- **Region elements**: ${summary}`);
+      }
+      if (n.snapshotFile) {
+        lines.push(`- **Snapshot**: ![${prefix}${n.num} snapshot](./${n.snapshotFile})`);
+      }
       lines.push("");
     };
 
@@ -1353,6 +1698,22 @@
     await writable.close();
   }
 
+  async function writeBytesToDir(dirHandle, filename, bytes) {
+    const fh = await dirHandle.getFileHandle(filename, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+  }
+
+  function stripSnapshotsFromNotes(notes) {
+    return (notes || []).map((n) => {
+      if (!n || !n.snapshot) return n;
+      const copy = { ...n };
+      delete copy.snapshot;
+      return copy;
+    });
+  }
+
   async function readFromLinkedFolder(dirHandle) {
     try {
       const fh = await dirHandle.getFileHandle(`${sidecarBase}.notes.json`);
@@ -1368,23 +1729,37 @@
     }
   }
 
-  async function syncToLinkedFolder(payload) {
+  async function syncToLinkedFolder(payload, targetIdentity = null) {
     if (!state.dirHandle) return false;
+    const base = targetIdentity?.sidecarBase || sidecarBase;
+    const fileLabel = targetIdentity?.pageKey || pageKey;
     try {
+      for (const n of payload.notes || []) {
+        if (!isSafeImageDataUrl(n.snapshot)) continue;
+        const decoded = dataUrlToBytes(n.snapshot);
+        if (!decoded) continue;
+        const prefix = n.author === "agent" ? "a" : "c";
+        const filename = `${base}-${prefix}${n.num}.${decoded.ext}`;
+        await writeBytesToDir(state.dirHandle, filename, decoded.bytes);
+        n.snapshotFile = filename;
+      }
       const record = {
         schemaVersion: "1.1",
-        file: pageKey,
+        file: fileLabel,
         round: payload.round,
         updatedAt: new Date().toISOString(),
-        notes: payload.notes,
-        archive: payload.archive
+        notes: stripSnapshotsFromNotes(payload.notes),
+        archive: (payload.archive || []).map((r) => ({
+          ...r,
+          notes: stripSnapshotsFromNotes(r.notes)
+        }))
       };
       await writeTextToDir(
         state.dirHandle,
-        `${sidecarBase}.notes.json`,
+        `${base}.notes.json`,
         JSON.stringify(record, null, 2) + "\n"
       );
-      await writeTextToDir(state.dirHandle, `${sidecarBase}.notes.md`, buildMarkdown());
+      await writeTextToDir(state.dirHandle, `${base}.notes.md`, buildMarkdown());
       return true;
     } catch {
       return false;
@@ -1534,8 +1909,11 @@
     saveTimer = setTimeout(persistNow, 150);
   }
 
-  async function persistNow() {
-    const payload = {
+  async function persistNow(override = null) {
+    const targetStorageKey = override?.storageKey || storageKey;
+    const targetSidecarBase = override?.sidecarBase || sidecarBase;
+    const targetPageKey = override?.pageKey || pageKey;
+    const payload = override?.payload || {
       round: state.round,
       notes: state.notes,
       archive: state.archive
@@ -1543,15 +1921,38 @@
 
     if (hasChromeStorage) {
       try {
-        await chrome.storage.local.set({ [storageKey]: payload });
+        await chrome.storage.local.set({ [targetStorageKey]: payload });
       } catch {
-        // ignore
+        try {
+          await chrome.storage.local.set({
+            [targetStorageKey]: {
+              ...payload,
+              notes: stripSnapshotsFromNotes(payload.notes)
+            }
+          });
+        } catch {
+          // ignore
+        }
       }
     }
     try {
-      localStorage.setItem(storageKey, JSON.stringify(payload));
+      localStorage.setItem(targetStorageKey, JSON.stringify(payload));
     } catch {
-      // ignore
+      try {
+        localStorage.setItem(
+          targetStorageKey,
+          JSON.stringify({
+            ...payload,
+            notes: stripSnapshotsFromNotes(payload.notes),
+            archive: (payload.archive || []).map((r) => ({
+              ...r,
+              notes: stripSnapshotsFromNotes(r.notes)
+            }))
+          })
+        );
+      } catch {
+        // ignore
+      }
     }
 
     if (isServerBacked) {
@@ -1569,7 +1970,10 @@
     }
 
     if (state.dirHandle) {
-      const ok = await syncToLinkedFolder(payload);
+      const ok = await syncToLinkedFolder(payload, {
+        sidecarBase: targetSidecarBase,
+        pageKey: targetPageKey
+      });
       flashStatus(ok ? "Synced" : "Sync failed");
       return;
     }
@@ -1607,8 +2011,7 @@
     note.resolvedAt = nextStatus === "resolved" ? now : null;
     if (nextStatus === "resolved" && state.activeNoteId === noteId) {
       state.activeNoteId = null;
-      popover.style.display = "none";
-      selectedBox.style.display = "none";
+      hidePopover();
     }
     scheduleSave();
     renderAll();
@@ -1628,8 +2031,7 @@
     if (count > 0) {
       if (state.activeNoteId && getNote(state.activeNoteId)?.status === "resolved") {
         state.activeNoteId = null;
-        popover.style.display = "none";
-        selectedBox.style.display = "none";
+        hidePopover();
       }
       scheduleSave();
       renderAll();
@@ -1658,18 +2060,25 @@
     state.round += 1;
     state.notes = [];
     state.activeNoteId = null;
-    popover.style.display = "none";
-    selectedBox.style.display = "none";
+    hidePopover();
     scheduleSave();
     renderAll();
     flashStatus(`Round ${state.round}`);
   }
 
+  let pinDrag = null;
+  let suppressNextClick = false;
+  let creatingPin = false;
+
   function setPinMode(on) {
     state.pinMode = Boolean(on);
     btnPin.classList.toggle("active", state.pinMode);
     document.documentElement.style.cursor = state.pinMode ? "crosshair" : "";
-    if (!state.pinMode) hoverBox.style.display = "none";
+    if (!state.pinMode) {
+      pinDrag = null;
+      hoverBox.style.display = "none";
+      dragBox.style.display = "none";
+    }
   }
 
   function setEnabled(nextEnabled) {
@@ -1818,15 +2227,62 @@
         const badgeCls = noteBadgeClass(n);
         row.className = `note-row ${badgeCls}`;
         const pillText = noteLabel(n);
+        const pos = computeNoteScreenPos(n);
+        const ctxLabel = n.ephemeral
+          ? "popover"
+          : n.region
+            ? "region"
+            : !pos.visible
+              ? "off-view"
+              : "";
         const rightMeta = n.tab?.label || n.anchor?.selector || n.anchor?.tag || "";
-        row.innerHTML = `
-          <div class="note-row-top">
-            <span class="note-pill ${badgeCls}">${pillText}</span>
-            <span class="note-row-selector">${escapeHtml(rightMeta)}</span>
-          </div>
-          <div class="note-row-text">${escapeHtml(n.text || "(empty)")}</div>
-          ${n.reply ? `<div class="note-row-reply"><strong>Agent:</strong> ${escapeHtml(n.reply)}</div>` : ""}
-        `;
+
+        const topEl = document.createElement("div");
+        topEl.className = "note-row-top";
+
+        const leftWrap = document.createElement("span");
+        leftWrap.style.cssText = "display:inline-flex; align-items:center; gap:5px; flex-shrink:0;";
+        const pillEl = document.createElement("span");
+        pillEl.className = `note-pill ${badgeCls}`;
+        pillEl.textContent = pillText;
+        leftWrap.appendChild(pillEl);
+        if (ctxLabel) {
+          const ctxEl = document.createElement("span");
+          ctxEl.className = "ctx-tag";
+          ctxEl.textContent = ctxLabel;
+          leftWrap.appendChild(ctxEl);
+        }
+        topEl.appendChild(leftWrap);
+
+        const selEl = document.createElement("span");
+        selEl.className = "note-row-selector";
+        selEl.textContent = rightMeta;
+        topEl.appendChild(selEl);
+        row.appendChild(topEl);
+
+        const textEl = document.createElement("div");
+        textEl.className = "note-row-text";
+        textEl.textContent = n.text || "(empty)";
+        row.appendChild(textEl);
+
+        if (isSafeImageDataUrl(n.snapshot)) {
+          const thumb = document.createElement("img");
+          thumb.className = "note-row-thumb";
+          thumb.alt = `${pillText} snapshot`;
+          thumb.src = n.snapshot;
+          row.appendChild(thumb);
+        }
+
+        if (n.reply) {
+          const replyEl = document.createElement("div");
+          replyEl.className = "note-row-reply";
+          const strong = document.createElement("strong");
+          strong.textContent = "Agent: ";
+          replyEl.appendChild(strong);
+          replyEl.appendChild(document.createTextNode(n.reply));
+          row.appendChild(replyEl);
+        }
+
         row.addEventListener("mouseenter", () => showSelectedHighlightForNote(n));
         row.addEventListener("mouseleave", () => {
           showSelectedHighlightForNote(getNote(state.activeNoteId));
@@ -1974,14 +2430,30 @@
       return;
     }
     const pos = computeNoteScreenPos(note);
-    if (!pos.visible) {
-      popover.style.display = "none";
-      return;
-    }
     popover.style.display = "block";
     popIdEl.textContent = noteLabel(note);
     popIdEl.className = `note-pill ${noteBadgeClass(note)}`;
-    popUnanchoredEl.style.display = pos.anchored ? "none" : "inline-flex";
+
+    const showOffView = !pos.visible;
+    popUnanchoredEl.textContent = note.ephemeral ? "popover closed" : "off-view";
+    popUnanchoredEl.style.display = showOffView ? "inline-flex" : "none";
+
+    const ctxText = note.ephemeral && pos.visible
+      ? "popover"
+      : note.region
+        ? `region${note.region.elements?.length ? ` · ${note.region.elements.length}` : ""}`
+        : "";
+    popCtxTagEl.textContent = ctxText;
+    popCtxTagEl.style.display = ctxText ? "inline-flex" : "none";
+
+    if (isSafeImageDataUrl(note.snapshot)) {
+      popThumbEl.src = note.snapshot;
+      popThumbWrapEl.style.display = "block";
+    } else {
+      popThumbEl.removeAttribute("src");
+      popThumbWrapEl.style.display = "none";
+    }
+
     popAnchorEl.textContent = note.anchor?.selector || note.anchor?.text || note.anchor?.tag || "";
     popAnchorEl.title = note.anchor?.selector || "";
 
@@ -1996,10 +2468,20 @@
     popReopenBtn.style.display = note.status === "open" ? "none" : "inline-flex";
 
     const popW = 300;
-    const popH = popover.offsetHeight || 168;
-    let left = pos.x + 20;
-    let top = pos.y - 16;
-    if (left + popW > window.innerWidth - 12) left = pos.x - popW - 20;
+    const popH = popover.offsetHeight || 180;
+    let left;
+    let top;
+    if (pos.visible) {
+      left = pos.x + 20;
+      top = pos.y - 16;
+      if (left + popW > window.innerWidth - 12) left = pos.x - popW - 20;
+    } else {
+      // Keep editor reachable even when an ephemeral popover closes or a note is off-view
+      left = state.drawerOpen
+        ? Math.max(12, window.innerWidth - 344 - 28 - popW)
+        : Math.max(12, window.innerWidth - popW - 16);
+      top = window.innerHeight - popH - 64;
+    }
     if (left < 12) left = 12;
     if (top + popH > window.innerHeight - 64) top = window.innerHeight - popH - 64;
     if (top < 12) top = 12;
@@ -2023,6 +2505,12 @@
     }
   }
 
+  function hidePopover() {
+    if (document.activeElement === popTextEl) popTextEl.blur();
+    popover.style.display = "none";
+    selectedBox.style.display = "none";
+  }
+
   function closeNoteEditor() {
     if (!state.activeNoteId) return;
     const note = getNote(state.activeNoteId);
@@ -2037,8 +2525,7 @@
       scheduleSave();
     }
     state.activeNoteId = null;
-    popover.style.display = "none";
-    selectedBox.style.display = "none";
+    hidePopover();
     renderAll();
   }
 
@@ -2050,7 +2537,12 @@
     if (note.tab?.selector) {
       try {
         const tabBtn = document.querySelector(note.tab.selector);
-        if (tabBtn && tabBtn.getAttribute("aria-selected") !== "true" && !tabBtn.classList.contains("active")) {
+        if (
+          tabBtn &&
+          tabBtn.getAttribute("aria-selected") !== "true" &&
+          tabBtn.getAttribute("data-state") !== "active" &&
+          !tabBtn.classList.contains("active")
+        ) {
           tabBtn.click();
         }
       } catch {
@@ -2158,10 +2650,99 @@
     renderDrawer();
   }
 
+  // --- SPA Route Tracking ---
+  let routeSwitchSeq = 0;
+  function handleRouteChange() {
+    const nextPageKey = getPageKey();
+    if (nextPageKey === pageKey) return;
+
+    // Flush any active edit & pending save to the PREVIOUS route before switching identity
+    clearTimeout(saveTimer);
+    if (state.activeNoteId) {
+      const activeNote = getNote(state.activeNoteId);
+      if (activeNote) {
+        const trimmed = popTextEl.value.trim();
+        if (!trimmed && !activeNote.reply) {
+          state.notes = state.notes.filter((n) => n.id !== activeNote.id);
+        } else {
+          activeNote.text = trimmed;
+          activeNote.updatedAt = new Date().toISOString();
+        }
+      }
+      state.activeNoteId = null;
+      hidePopover();
+    }
+
+    const oldSnapshot = {
+      storageKey,
+      sidecarBase,
+      pageKey,
+      payload: {
+        round: state.round,
+        notes: state.notes,
+        archive: state.archive
+      }
+    };
+    if (oldSnapshot.payload.notes.length > 0 || oldSnapshot.payload.archive.length > 0) {
+      persistNow(oldSnapshot);
+    }
+
+    refreshPageIdentity();
+    state.round = 1;
+    state.notes = [];
+    state.archive = [];
+    state.pendingShare = null;
+    state.hoveredNoteId = null;
+    tooltip.style.display = "none";
+    selectedBox.style.display = "none";
+    renderAll();
+
+    const seq = ++routeSwitchSeq;
+    loadNotes()
+      .then(async () => {
+        if (seq !== routeSwitchSeq) return;
+        if (state.dirHandle) {
+          const existing = await readFromLinkedFolder(state.dirHandle);
+          if (seq !== routeSwitchSeq) return;
+          if (existing && (existing.notes.length > 0 || existing.archive.length > 0)) {
+            state.round = existing.round;
+            state.notes = existing.notes;
+            state.archive = existing.archive;
+            renderAll();
+          }
+        }
+      })
+      .then(() => {
+        if (seq !== routeSwitchSeq) return;
+        return checkPendingShare();
+      });
+  }
+
+  if (!window.__blotHistoryPatched) {
+    window.__blotHistoryPatched = true;
+    for (const method of ["pushState", "replaceState"]) {
+      const orig = history[method];
+      if (typeof orig === "function") {
+        history[method] = function (...args) {
+          const ret = orig.apply(this, args);
+          window.dispatchEvent(new CustomEvent("blot:routechange"));
+          return ret;
+        };
+      }
+    }
+  }
+  window.addEventListener("blot:routechange", handleRouteChange);
+  window.addEventListener("popstate", handleRouteChange);
+  window.addEventListener("hashchange", handleRouteChange);
+
   // --- Throttled Reposition ---
   let rafPending = false;
   function requestReposition() {
     if (!state.enabled || rafPending) return;
+    if (getPageKey() !== pageKey) {
+      handleRouteChange();
+      return;
+    }
     rafPending = true;
     requestAnimationFrame(() => {
       rafPending = false;
@@ -2177,50 +2758,232 @@
     attributes: true,
     childList: true,
     subtree: true,
-    attributeFilter: ["class", "style", "aria-selected", "hidden"]
+    attributeFilter: ["class", "style", "aria-selected", "data-state", "aria-current", "hidden", "open"]
   });
 
-  // --- Pin Mode Listeners ---
-  document.addEventListener(
-    "mousemove",
+  // --- Host Event Shield (prevents Radix / HeadlessUI / Floating UI popovers from closing when using Blot) ---
+  for (const evtName of ["pointerdown", "mousedown", "mouseup", "click", "focusin", "focusout"]) {
+    host.addEventListener(evtName, (e) => {
+      e.stopPropagation();
+    });
+  }
+
+  // --- Pin Mode: Click-to-Pin & Drag-to-Region Listeners ---
+  const DRAG_THRESHOLD_PX = 12;
+
+  function makeBoxRect(x1, y1, x2, y2) {
+    const left = Math.min(x1, x2);
+    const top = Math.min(y1, y2);
+    const width = Math.abs(x2 - x1);
+    const height = Math.abs(y2 - y1);
+    return { left, top, right: left + width, bottom: top + height, width, height };
+  }
+
+  async function createPinFromClick(clientX, clientY) {
+    if (creatingPin) return;
+    creatingPin = true;
+    try {
+      if (state.activeNoteId) closeNoteEditor();
+      const under = findUnderlyingElement(clientX, clientY);
+      const captured = captureAnchor(under, clientX, clientY);
+      const ephemeralContainer = captured.ephemeral ? findEphemeralContainer(under) : null;
+      const cropRect = ephemeralContainer
+        ? ephemeralContainer.getBoundingClientRect()
+        : under.getBoundingClientRect();
+
+      let snapshot = "";
+      if (captured.ephemeral) {
+        snapshot = await captureCroppedSnapshot(cropRect);
+      }
+
+      const now = new Date().toISOString();
+      const note = {
+        id: `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        num: nextNoteNum(),
+        status: "open",
+        text: "",
+        reply: "",
+        repliedAt: null,
+        resolvedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        ...captured
+      };
+      if (snapshot) note.snapshot = snapshot;
+
+      state.notes.push(note);
+      state.hidden = false;
+      setPinMode(false);
+      renderAll();
+      openNoteEditor(note.id, true);
+    } finally {
+      creatingPin = false;
+    }
+  }
+
+  async function createPinFromRegion(boxRect) {
+    if (creatingPin) return;
+    creatingPin = true;
+    try {
+      if (state.activeNoteId) closeNoteEditor();
+      const centerX = boxRect.left + boxRect.width / 2;
+      const centerY = boxRect.top + boxRect.height / 2;
+      const collected = collectElementsInRect(boxRect);
+      const primary = collected.primaryEl || document.body;
+      const captured = captureAnchor(primary, centerX, centerY);
+
+      const snapshot = await captureCroppedSnapshot(boxRect);
+      const now = new Date().toISOString();
+      const note = {
+        id: `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        num: nextNoteNum(),
+        status: "open",
+        text: "",
+        reply: "",
+        repliedAt: null,
+        resolvedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        ...captured,
+        region: {
+          x: Math.round(boxRect.left + window.scrollX),
+          y: Math.round(boxRect.top + window.scrollY),
+          w: Math.round(boxRect.width),
+          h: Math.round(boxRect.height),
+          elements: collected.elements
+        }
+      };
+      if (snapshot) note.snapshot = snapshot;
+
+      state.notes.push(note);
+      state.hidden = false;
+      setPinMode(false);
+      renderAll();
+      openNoteEditor(note.id, true);
+    } finally {
+      creatingPin = false;
+    }
+  }
+
+  function blockPinModeEvent(e) {
+    if (!state.enabled || !state.pinMode) return false;
+    if (e.composedPath().includes(host)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    return true;
+  }
+
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button !== 0) return;
+      if (!blockPinModeEvent(e)) return;
+      pinDrag = { startX: e.clientX, startY: e.clientY, isDrag: false };
+    },
+    true
+  );
+
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.button !== 0) return;
+      blockPinModeEvent(e);
+    },
+    true
+  );
+
+  window.addEventListener(
+    "pointermove",
     (e) => {
       if (!state.enabled || !state.pinMode) return;
+      if (pinDrag) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const dist = Math.hypot(e.clientX - pinDrag.startX, e.clientY - pinDrag.startY);
+        if (!pinDrag.isDrag && dist > DRAG_THRESHOLD_PX) {
+          pinDrag.isDrag = true;
+          hoverBox.style.display = "none";
+        }
+        if (pinDrag.isDrag) {
+          const box = makeBoxRect(pinDrag.startX, pinDrag.startY, e.clientX, e.clientY);
+          dragBox.style.display = "block";
+          dragBox.style.left = `${box.left}px`;
+          dragBox.style.top = `${box.top}px`;
+          dragBox.style.width = `${box.width}px`;
+          dragBox.style.height = `${box.height}px`;
+          const count = collectElementsInRect(box).elements.length;
+          dragTag.textContent = count > 0 ? `Region · ${count} ${count === 1 ? "element" : "elements"}` : "Region";
+          dragTag.style.top = box.top < 26 ? `${box.height + 4}px` : "-22px";
+        }
+        return;
+      }
+      if (e.composedPath().includes(host)) return;
       showHoverHighlight(findUnderlyingElement(e.clientX, e.clientY));
     },
     true
   );
 
-  document.addEventListener(
+  window.addEventListener(
+    "pointerup",
+    (e) => {
+      if (!pinDrag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const drag = pinDrag;
+      pinDrag = null;
+      dragBox.style.display = "none";
+      hoverBox.style.display = "none";
+      suppressNextClick = true;
+      setTimeout(() => {
+        suppressNextClick = false;
+      }, 250);
+
+      if (drag.isDrag) {
+        const box = makeBoxRect(drag.startX, drag.startY, e.clientX, e.clientY);
+        createPinFromRegion(box);
+      } else {
+        createPinFromClick(e.clientX, e.clientY);
+      }
+    },
+    true
+  );
+
+  window.addEventListener(
+    "mouseup",
+    (e) => {
+      if (!state.enabled) return;
+      if (state.pinMode || suppressNextClick) {
+        if (e.composedPath().includes(host)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+
+  window.addEventListener(
     "click",
     (e) => {
       if (!state.enabled) return;
       if (e.composedPath().includes(host)) return;
 
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        return;
+      }
+
       if (state.pinMode) {
         e.preventDefault();
         e.stopPropagation();
-
-        if (state.activeNoteId) closeNoteEditor();
-        const under = findUnderlyingElement(e.clientX, e.clientY);
-        const captured = captureAnchor(under, e.clientX, e.clientY);
-        const now = new Date().toISOString();
-        const note = {
-          id: `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          num: nextNoteNum(),
-          status: "open",
-          text: "",
-          reply: "",
-          repliedAt: null,
-          resolvedAt: null,
-          createdAt: now,
-          updatedAt: now,
-          ...captured
-        };
-        state.notes.push(note);
-        state.hidden = false;
-        setPinMode(false);
-        renderAll();
-        openNoteEditor(note.id, true);
+        e.stopImmediatePropagation();
+        createPinFromClick(e.clientX, e.clientY);
         return;
       }
 
@@ -2268,8 +3031,7 @@
     if (!id) return;
     state.notes = state.notes.filter((n) => n.id !== id);
     state.activeNoteId = null;
-    popover.style.display = "none";
-    selectedBox.style.display = "none";
+    hidePopover();
     scheduleSave();
     renderAll();
   });
