@@ -10,15 +10,12 @@ Drop high-contrast Acid Lime notes directly onto any webpage, dev server (`local
 
 - **Built for AI coding loops**: Every note captures the exact active tab, nearest section heading, shortest CSS/SVG selector, relative offset, visible text, and clipped HTML snippet — not brittle pixel coordinates.
 - **SPA, multi-tab & popover durable**: Tracks `history.pushState` / `replaceState` / hash routes and Radix/Shadcn/ARIA tabs cleanly with zero ghost pins across views. Pinning inside dropdowns/popovers shields the click so the menu stays open while you type, auto-captures a cropped JPEG snapshot (saved beside `.notes.md` when synced), and lets you **click** to pin one element or **drag** a box to capture a multi-element region + snapshot.
-- **100% local & zero telemetry**: Minimal Chrome permissions (`activeTab`, `scripting`, `storage`, plus a single-page bridge on Blot's own static share landing page). Blot never reads any page until you click its icon.
-- **Four ways to close the loop with agents**:
-  - **Two-way & AI-initiated critiques**:
-  - **Human → AI**: Drop Acid Lime `C1` pins on a page; your agent reads `blot mcp` and flips them to Sky Blue `C1✓`.
-  - **AI → Human**: Paste any URL into your AI tool and ask it to critique the design with Blot — the agent calls `blot_create_share_link` (or `blot_add_note`) to drop Electric Violet `A1` pins directly onto the live DOM elements (with resilient `tag + text` fallback anchoring).
-- **Built-in MCP server (`blot mcp`)**: Native stdio MCP tools (`blot_list_notes`, `blot_read_notes`, `blot_reply`, `blot_add_note`, `blot_create_share_link`, `blot_resolve`) for Claude Code, Cursor, Codex, T3 Code, and Antigravity.
-  - **Zero-terminal folder sync**: Click **Link folder** once per origin (persisted via IndexedDB) to auto-save `<page>.notes.json` + `<page>.notes.md` straight into your repo, and automatically pull in Sky Blue `C1✓` agent replies when you focus Chrome.
-  - **Browser-only**: Click **Copy** → paste to Claude/ChatGPT/Cursor → click the **Import (↑)** icon to paste the agent's JSON replies back in.
-  - **Local CLI server**: Run `node bin/blot.mjs` to serve any directory of HTML files with live overlay injection and sidecar files.
+- **100% local & zero telemetry**: Minimal Chrome permissions (`activeTab`, `scripting`, `storage`, loopback-only `http://127.0.0.1/*` for local MCP live sync, plus a single-page bridge on Blot's own static share page). Blot never reads any page until you click its icon and never sends data to remote servers.
+- **Real-time two-sided dialogue with MCP (`blot mcp`)**:
+  - **Zero-friction live bridge**: Starting `blot mcp` automatically hosts a tiny loopback bridge (`127.0.0.1:4319`) shared across all your parallel AI sessions (T3 Code, Claude Code, Cursor, Codex). Blot shows **`● Live with MCP`** and a short clickable **`#tag`** (e.g. `#cm-tool-v3`) so multiple threads never mix up pages.
+  - **Multi-turn threads & live color flips**: Drop Acid Lime `C1` pins → tell your agent *"check Blot"* (or click `#tag` to copy a 6-word prompt) → the agent replies via `blot_reply` and the chip flips **live in Chrome** to Sky Blue (`C1✓`) without reloading. Reply back inside the chip or click **Resolve**.
+  - **AI → Human critiques live**: Ask an agent to critique your open tab → `blot_add_note` drops Electric Violet `A1` pins directly onto the live DOM elements in real time (or `blot_create_share_link` for remote teammates).
+  - **Live co-browsing (`blot_watch_notes`)**: Tell an agent to watch your Blot tab and it wakes up the instant you drop or reply to a pin.
 - **Stateless 1-Link Share**: Click the **Share link** icon in the drawer to gzip-compress your active notes into a client-side `#hash` URL (`https://cushmachine.github.io/blot/s#...`) that never touches a server. Recipients with Blot can open the pins live on publicly reachable URLs; recipients without Blot get a clean read-only preview, Markdown copy, and an install CTA that stashes the notes for one-click hydration after install.
 - **Voice-dictation friendly**: Uses a Light-DOM slotted `<textarea>` inside a Shadow-DOM UI so macOS Dictation, Granola speech-to-text, Wispr, and Superwhisper focus and insert text reliably without host CSS interference.
 - **Color presets**: Defaults to Acid Lime (`#A3E635`) + Sky Blue (`#0EA5E9`) for addressed notes, with a subtle swatch toggle in the drawer header for Amber, Vermilion, and Cobalt when annotating lime-green sites.
@@ -50,10 +47,11 @@ Blot automatically discovers `*.notes.json` sidecars across the host's workspace
 
 | Tool | Purpose |
 | --- | --- |
-| `blot_list_notes` | List all discovered `*.notes.json` files with round and open/addressed/resolved counts |
-| `blot_read_notes` | Read open/addressed notes (LLM-ready Markdown or structured JSON) for one file or the entire workspace |
-| `blot_reply` | Attach single or batch agent replies and set status (`addressed` or `open`), syncing `.notes.json` & `.notes.md` |
-| `blot_add_note` | Drop single or batch AI-authored (`A1`) or human notes directly into a page's sidecar (`.notes.json` & `.notes.md`) |
+| `blot_list_notes` | List live Chrome tabs (with `#tag` session identifiers) and workspace `*.notes.json` sidecars |
+| `blot_read_notes` | Read open/addressed notes & multi-turn threads (auto-scoped per session/workspace, or pass `#tag` / file path) |
+| `blot_reply` | Reply live to a Chrome chip (flips Acid Lime → Sky Blue `C1✓` over SSE) and/or sync `.notes.json` & `.notes.md` |
+| `blot_add_note` | Drop Electric Violet `A1` critique pins live onto an open Chrome tab or into a sidecar |
+| `blot_watch_notes` | Wait in real time for the next human pin or thread reply from Chrome |
 | `blot_create_share_link` | Generate a zero-backend 1-link share URL carrying AI critique pins for any webpage (including `localhost`) |
 | `blot_resolve` | Resolve/reopen a note, resolve all addressed notes, archive a round, or list archived rounds |
 

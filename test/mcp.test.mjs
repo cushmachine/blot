@@ -14,6 +14,7 @@ const binPath = path.join(repoRoot, "bin", "blot.mjs");
 function startMcpClient(args = [], cwd = repoRoot) {
   const child = spawn("node", [binPath, "mcp", ...args], {
     cwd,
+    env: { ...process.env, BLOT_NO_HUB: "1" },
     stdio: ["pipe", "pipe", "pipe"]
   });
 
@@ -216,7 +217,7 @@ test("Blot MCP server stdio JSON-RPC initialize, roots discovery, read/reply/res
       result: { roots: [{ uri: pathToFileURL(tmpDir).href, name: "tmp-workspace" }] }
     });
 
-    // 3. tools/list exposes all 6 expected tools
+    // 3. tools/list exposes all 7 expected tools
     const listToolsRes = await client.request("tools/list", {});
     const toolNames = listToolsRes.result.tools.map((t) => t.name).sort();
     assert.deepEqual(toolNames, [
@@ -225,7 +226,8 @@ test("Blot MCP server stdio JSON-RPC initialize, roots discovery, read/reply/res
       "blot_list_notes",
       "blot_read_notes",
       "blot_reply",
-      "blot_resolve"
+      "blot_resolve",
+      "blot_watch_notes"
     ]);
 
     // 4. blot_list_notes discovers both valid sidecars and skips node_modules

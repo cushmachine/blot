@@ -1,6 +1,6 @@
 # Privacy Policy — Blot
 
-_Last updated: December 14, 2026_
+_Last updated: December 17, 2026_
 
 **Blot** is a 100% local-first browser extension and CLI tool. We do not collect, transmit, sell, or store any user data, analytics, or telemetry.
 
@@ -18,6 +18,7 @@ _Last updated: December 14, 2026_
 | `activeTab` | Inject the Blot overlay into the current tab only when you click the toolbar icon or press the shortcut. |
 | `scripting` | Run Blot's self-contained Shadow-DOM overlay on the active tab on demand. |
 | `storage` | Persist your per-page notes, color preset preference, and staged shared pins locally on your device. |
+| `http://127.0.0.1/*` | Connect exclusively to your own local Blot MCP bridge (`127.0.0.1:4319`) for real-time two-way note sync with local coding agents. Never accesses remote servers. |
 | Content script (`https://cushmachine.github.io/blot/s*`) | Detect Blot on the static share landing page so shared links can hand off pins to the target page. |
 
 ## Contact

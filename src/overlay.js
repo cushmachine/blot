@@ -124,7 +124,8 @@
     download: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.6v7.2M5.2 7L8 9.8 10.8 7"/><path d="M3 11.4v1.2c0 .6.5 1 1 1h8c.5 0 1-.4 1-1v-1.2"/></svg>`,
     archive: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.6" width="12" height="3" rx="1"/><path d="M3.2 5.6v6.8c0 .6.4 1 1 1h7.6c.6 0 1-.4 1-1V5.6M6.5 8.8h3"/></svg>`,
     reopen: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 7.8a4.8 4.8 0 1 1 1.4 3.4"/><path d="M3.2 4.6v3.2h3.2"/></svg>`,
-    folder: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.4c0-.7.5-1.2 1.2-1.2h3.2l1.4 1.5h5c.7 0 1.2.5 1.2 1.2v5.7c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.4z"/></svg>`
+    folder: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.4c0-.7.5-1.2 1.2-1.2h3.2l1.4 1.5h5c.7 0 1.2.5 1.2 1.2v5.7c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.4z"/></svg>`,
+    more: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>`
   };
 
   const state = {
@@ -135,6 +136,7 @@
     pinMode: false,
     hidden: false,
     drawerOpen: false,
+    menuOpen: false,
     showResolved: false,
     showArchive: false,
     showPasteBox: false,
@@ -144,7 +146,10 @@
     pendingDirHandle: null,
     dirName: "",
     pendingShare: null,
-    preset: "lime"
+    preset: "lime",
+    hubConnected: false,
+    hubTag: "",
+    pulsingIds: new Set()
   };
 
   // --- Shadow DOM Host ---
@@ -298,6 +303,13 @@
     }
     .bubble.dragging { cursor: grabbing; transform: translate(-50%, -50%) scale(1.12); z-index: 30; }
 
+    @keyframes blot-pulse {
+      0% { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7); }
+      45% { transform: translate(-50%, -50%) scale(1.18); box-shadow: 0 0 0 10px rgba(14, 165, 233, 0); }
+      100% { transform: translate(-50%, -50%) scale(1); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
+    }
+    .bubble.pulse { animation: blot-pulse 0.85s ease-out 2; z-index: 25; }
+
     /* Hover preview tooltip */
     .tooltip {
       position: fixed;
@@ -359,8 +371,11 @@
       transition: background 100ms ease, border-color 100ms ease;
     }
     .text-btn:hover { background: var(--subtle); border-color: #c5ccd8; }
+    .text-btn.primary { background: #181e29; border-color: #181e29; color: #ffffff; }
+    .text-btn.primary:hover { background: #2b3446; border-color: #2b3446; }
     .text-btn.resolve { background: var(--done-soft); border-color: var(--done-border); color: var(--done-ink); }
     .text-btn.resolve:hover { background: #e0f2fe; }
+    .text-btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
 
     /* Inline note editor popover */
     .popover {
@@ -479,30 +494,48 @@
       box-shadow: 0 0 0 2px var(--pin-tint, rgba(132, 204, 22, 0.22)) !important;
     }
 
-    .agent-reply-box {
-      margin-top: 6px;
-      padding: 7px 9px;
-      border-radius: 6px;
-      background: var(--done-soft);
-      border: 1px solid var(--done-border);
-      font: 400 12px/1.42 var(--font-ui);
-      color: var(--done-ink);
+    .pop-thread {
       display: none;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      margin-bottom: 6px;
+      padding-right: 2px;
     }
 
-    #popReplyText {
+    .thread-msg {
+      padding: 6px 8px;
+      border-radius: 6px;
+      font: 400 12.5px/1.42 var(--font-ui);
       white-space: pre-wrap;
       word-break: break-word;
     }
 
-    .agent-reply-label {
-      font: 600 11px/1.2 var(--font-ui);
-      color: var(--done-hover);
+    .thread-msg.human {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+
+    .thread-msg.agent {
+      background: var(--done-soft);
+      border: 1px solid var(--done-border);
+      color: var(--done-ink);
+    }
+
+    .thread-who {
+      font: 600 10.5px/1.2 var(--font-ui);
+      color: var(--ink-muted);
       margin-bottom: 2px;
     }
 
+    .thread-msg.agent .thread-who {
+      color: var(--done-hover);
+    }
+
     .popover-foot {
-      margin-top: 6px;
+      margin-top: 7px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -510,18 +543,19 @@
     }
 
     .popover-anchor {
-      font: 400 11px/1.3 var(--font-mono);
+      font: 400 11px/1.3 var(--font-ui);
       color: var(--ink-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 175px;
+      max-width: 132px;
     }
 
     .popover-actions {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
+      gap: 4px;
+      flex-shrink: 0;
     }
 
     /* Compact Floating Dock (bottom-right) */
@@ -571,6 +605,76 @@
       background: #38bdf8;
       display: inline-block;
     }
+
+    .dot-live {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      display: inline-block;
+    }
+
+    .drawer-menu {
+      position: absolute;
+      top: 40px;
+      right: 10px;
+      min-width: 188px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+      padding: 4px;
+      display: none;
+      flex-direction: column;
+      gap: 1px;
+      z-index: 45;
+    }
+    .drawer-menu.open { display: flex; }
+
+    .menu-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font: 400 12px/1.2 var(--font-ui);
+      padding: 7px 9px;
+      border-radius: 6px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .menu-item:hover { background: var(--subtle); }
+    .menu-item:disabled { opacity: 0.4; pointer-events: none; }
+    .menu-sep { height: 1px; background: var(--border); margin: 3px 4px; }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font: 500 11px/1 var(--font-ui);
+      color: #166534;
+      white-space: nowrap;
+    }
+
+    .tag-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font: 500 11px/1 var(--font-mono);
+      cursor: pointer;
+      max-width: 165px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tag-pill:hover { background: var(--subtle); border-color: #b8c2d2; }
 
     .kbd {
       font: 500 10px/1 var(--font-mono);
@@ -829,20 +933,18 @@
         <span class="drift-tag" id="popUnanchored" style="display:none;">off-view</span>
         <span class="ctx-tag" id="popCtxTag" style="display:none;"></span>
       </span>
-      <button type="button" class="icon-btn" id="popClose" title="Save & close (Enter)" aria-label="Done">${ICONS.close}</button>
+      <button type="button" class="icon-btn" id="popClose" title="Close (Esc)" aria-label="Close">${ICONS.close}</button>
     </div>
     <div class="pop-thumb-wrap" id="popThumbWrap"><img class="pop-thumb" id="popThumb" alt="Captured snapshot" /></div>
+    <div class="pop-thread" id="popThread"></div>
     <slot name="note-editor"></slot>
-    <div class="agent-reply-box" id="popReplyBox">
-      <div class="agent-reply-label">Agent</div>
-      <div id="popReplyText"></div>
-    </div>
     <div class="popover-foot">
       <span class="popover-anchor" id="popAnchor"></span>
       <div class="popover-actions">
         <button type="button" class="icon-btn danger" id="popDelete" title="Delete note" aria-label="Delete">${ICONS.trash}</button>
-        <button type="button" class="icon-btn" id="popReopen" title="Reopen note" aria-label="Reopen" style="display:none;">${ICONS.reopen}</button>
-        <button type="button" class="icon-btn resolve" id="popResolve" title="Resolve note" aria-label="Resolve">${ICONS.check}</button>
+        <button type="button" class="text-btn" id="popReopen" style="display:none;">Reopen</button>
+        <button type="button" class="text-btn" id="popResolve" style="display:none;">Resolve</button>
+        <button type="button" class="text-btn primary" id="popDone">Done</button>
       </div>
     </div>
   `;
@@ -857,7 +959,7 @@
   popTextEl.setAttribute("aria-label", "Pin note text");
   popTextEl.setAttribute("spellcheck", "true");
   popTextEl.style.cssText =
-    "all:initial;box-sizing:border-box;display:block;width:100%;min-height:70px;margin:0;padding:7px 9px;border:1px solid #dfe3ea;border-radius:6px;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif;font-size:13px;line-height:1.45;color:#181e29;background:#fafbfd;resize:vertical;outline:none;pointer-events:auto;";
+    "all:initial;box-sizing:border-box;display:block;width:100%;min-height:66px;margin:0;padding:7px 9px;border:1px solid #dfe3ea;border-radius:6px;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif;font-size:13px;line-height:1.45;color:#181e29;background:#fafbfd;resize:vertical;outline:none;pointer-events:auto;";
   host.appendChild(popTextEl);
 
   const drawer = document.createElement("div");
@@ -870,13 +972,12 @@
         <span class="drawer-meta" id="drawerMeta"></span>
       </div>
       <div class="drawer-actions">
-        <button type="button" class="icon-btn" id="drawerCopy" title="Copy notes for LLM" aria-label="Copy notes">${ICONS.copy}</button>
-        <button type="button" class="icon-btn" id="drawerShare" title="Copy 1-link share URL" aria-label="Copy share link">${ICONS.share}</button>
-        <button type="button" class="icon-btn" id="drawerPaste" title="Paste agent replies (JSON)" aria-label="Paste agent replies">${ICONS.paste}</button>
-        <button type="button" class="icon-btn" id="drawerArchive" title="Archive round & start next" aria-label="Archive round">${ICONS.archive}</button>
+        <button type="button" class="text-btn" id="drawerShare" title="Copy clean 1-link share URL">${ICONS.share}<span>Share</span></button>
+        <button type="button" class="icon-btn" id="drawerMore" title="More actions" aria-label="More actions">${ICONS.more}</button>
         <button type="button" class="icon-btn" id="drawerClose" title="Close panel" aria-label="Close panel">${ICONS.close}</button>
       </div>
     </div>
+    <div class="drawer-menu" id="drawerMenu"></div>
     <div class="share-banner" id="drawerShareBanner"></div>
     <div class="drawer-banner" id="drawerBanner"></div>
     <div class="paste-box" id="pasteBox">
@@ -896,7 +997,7 @@
   dock.innerHTML = `
     <button type="button" class="dock-btn" id="btnPin" title="Click an element or drag a region (C)">Pin <span class="kbd">C</span></button>
     <span class="dock-sep"></span>
-    <button type="button" class="dock-btn" id="btnDrawer">Notes <span id="dockCount">0</span><span class="dot-addressed" id="dockAddressedDot" style="display:none;"></span></button>
+    <button type="button" class="dock-btn" id="btnDrawer"><span class="dot-live" id="dockLiveDot" style="display:none;" title="Live with Blot MCP"></span>Notes <span id="dockCount">0</span><span class="dot-addressed" id="dockAddressedDot" style="display:none;"></span></button>
     <button type="button" class="dock-btn" id="btnHide">Hide <span class="kbd">H</span></button>
     <span class="dock-status" id="dockStatus" style="display:none;"></span>
   `;
@@ -907,18 +1008,19 @@
   const popCtxTagEl = shadow.getElementById("popCtxTag");
   const popThumbWrapEl = shadow.getElementById("popThumbWrap");
   const popThumbEl = shadow.getElementById("popThumb");
+  const popThreadEl = shadow.getElementById("popThread");
   const popAnchorEl = shadow.getElementById("popAnchor");
-  const popReplyBox = shadow.getElementById("popReplyBox");
-  const popReplyText = shadow.getElementById("popReplyText");
   const popDeleteBtn = shadow.getElementById("popDelete");
   const popResolveBtn = shadow.getElementById("popResolve");
   const popReopenBtn = shadow.getElementById("popReopen");
+  const popDoneBtn = shadow.getElementById("popDone");
   const popCloseBtn = shadow.getElementById("popClose");
 
   const btnPin = shadow.getElementById("btnPin");
   const btnDrawer = shadow.getElementById("btnDrawer");
   const btnHide = shadow.getElementById("btnHide");
   const dockCountEl = shadow.getElementById("dockCount");
+  const dockLiveDot = shadow.getElementById("dockLiveDot");
   const dockAddressedDot = shadow.getElementById("dockAddressedDot");
   const dockStatusEl = shadow.getElementById("dockStatus");
 
@@ -926,11 +1028,12 @@
   const drawerMetaEl = shadow.getElementById("drawerMeta");
   const drawerPresetBtn = shadow.getElementById("drawerPreset");
   const drawerShareBtn = shadow.getElementById("drawerShare");
+  const drawerMoreBtn = shadow.getElementById("drawerMore");
+  const drawerMenuEl = shadow.getElementById("drawerMenu");
   const drawerShareBannerEl = shadow.getElementById("drawerShareBanner");
   const drawerBannerEl = shadow.getElementById("drawerBanner");
   const drawerBodyEl = shadow.getElementById("drawerBody");
   const drawerFootEl = shadow.getElementById("drawerFoot");
-  const drawerArchiveBtn = shadow.getElementById("drawerArchive");
   const pasteBoxEl = shadow.getElementById("pasteBox");
   const pasteInputEl = shadow.getElementById("pasteInput");
 
@@ -938,14 +1041,54 @@
   function normalizeNote(n) {
     const status = ["open", "addressed", "resolved"].includes(n?.status) ? n.status : "open";
     const author = n?.author === "agent" ? "agent" : "human";
+    let messages = [];
+    if (Array.isArray(n?.messages) && n.messages.length > 0) {
+      messages = n.messages
+        .filter((m) => m && typeof m.text === "string" && m.text.trim())
+        .map((m) => ({
+          author: m.author === "agent" ? "agent" : "human",
+          text: m.text.trim(),
+          at: m.at || n?.updatedAt || n?.createdAt || null
+        }));
+    } else {
+      if (typeof n?.text === "string" && n.text.trim()) {
+        messages.push({ author, text: n.text.trim(), at: n?.createdAt || n?.updatedAt || null });
+      }
+      if (typeof n?.reply === "string" && n.reply.trim()) {
+        messages.push({ author: "agent", text: n.reply.trim(), at: n?.repliedAt || n?.updatedAt || null });
+      }
+    }
+    const latestAgent = [...messages].reverse().find((m) => m.author === "agent");
+    const text = typeof n?.text === "string" && n.text.trim() ? n.text : messages[0]?.text || "";
+    const reply = latestAgent ? latestAgent.text : typeof n?.reply === "string" ? n.reply : "";
     return {
       ...n,
       author,
       status,
-      reply: typeof n?.reply === "string" ? n.reply : "",
-      repliedAt: n?.repliedAt || null,
+      text,
+      reply,
+      messages,
+      repliedAt: n?.repliedAt || latestAgent?.at || null,
       resolvedAt: n?.resolvedAt || null
     };
+  }
+
+  function isThreadMode(note) {
+    if (!note) return false;
+    return (
+      note.author === "agent" ||
+      Boolean(note.reply && note.reply.trim()) ||
+      (Array.isArray(note.messages) && note.messages.length > 1)
+    );
+  }
+
+  function formatAnchorLabel(note) {
+    const tag = note?.anchor?.tag || "";
+    const txt = (note?.anchor?.text || "").replace(/\s+/g, " ").trim().slice(0, 22);
+    if (tag && txt) return `${tag} · "${txt}"`;
+    if (txt) return `"${txt}"`;
+    if (note?.anchor?.selector) return note.anchor.selector;
+    return tag || "page";
   }
 
   function noteLabel(n) {
@@ -1557,7 +1700,15 @@
         lines.push(`> ${bl}`);
       }
       lines.push("");
-      if (n.reply) lines.push(`- **Agent reply**: ${n.reply}`);
+      if (Array.isArray(n.messages) && n.messages.length > 2) {
+        for (let i = 1; i < n.messages.length; i += 1) {
+          const m = n.messages[i];
+          const who = m.author === "agent" ? "Agent" : "User";
+          lines.push(`- **${who}**: ${String(m.text || "").replace(/\s+/g, " ").trim()}`);
+        }
+      } else if (n.reply) {
+        lines.push(`- **Agent reply**: ${n.reply}`);
+      }
       if (n.ephemeral) lines.push(`- **Context**: ephemeral popover / overlay`);
       if (n.anchor?.heading) lines.push(`- **Section**: ${n.anchor.heading}`);
       if (n.anchor?.selector) {
@@ -1648,7 +1799,13 @@
         state.notes.find((n) => n.id === item.id);
       if (!note) continue;
       if (typeof item.reply === "string" && item.reply.trim()) {
-        note.reply = item.reply.trim();
+        const cleanReply = item.reply.trim();
+        if (!Array.isArray(note.messages)) note.messages = [];
+        if (note.messages.length === 0 && note.text) {
+          note.messages.push({ author: note.author || "human", text: note.text, at: note.createdAt || now });
+        }
+        note.messages.push({ author: "agent", text: cleanReply, at: now });
+        note.reply = cleanReply;
         note.repliedAt = now;
       }
       const nextStatus = ["open", "addressed", "resolved"].includes(item.status)
@@ -1932,6 +2089,156 @@
     saveTimer = setTimeout(persistNow, 150);
   }
 
+  const hasChromeRuntime =
+    typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
+
+  function sendRuntimeMsg(msg) {
+    return new Promise((resolve) => {
+      if (!hasChromeRuntime) return resolve(null);
+      try {
+        chrome.runtime.sendMessage(msg, (res) => {
+          if (chrome.runtime?.lastError) return resolve(null);
+          resolve(res || null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  function triggerPulse(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    for (const id of ids) state.pulsingIds.add(id);
+    setTimeout(() => {
+      for (const id of ids) state.pulsingIds.delete(id);
+      renderPins();
+    }, 1800);
+  }
+
+  function applyIncomingHubPage(event) {
+    const incoming = event?.page;
+    if (!incoming || incoming.pageKey !== pageKey) return;
+
+    state.hubConnected = true;
+    if (incoming.tag) state.hubTag = incoming.tag;
+
+    const localById = new Map(state.notes.map((n) => [n.id, n]));
+    const activeNoteId = state.activeNoteId;
+    const activeDraft = activeNoteId ? popTextEl.value : "";
+    const activeWasThread = activeNoteId ? isThreadMode(getNote(activeNoteId)) : false;
+
+    const mergedNotes = (incoming.notes || []).map((raw) => {
+      const n = normalizeNote(raw);
+      const local = localById.get(n.id);
+      if (local?.snapshot && !n.snapshot) n.snapshot = local.snapshot;
+      return n;
+    });
+
+    state.round = Number(incoming.round) || state.round;
+    state.notes = mergedNotes;
+    if (Array.isArray(incoming.archive)) state.archive = incoming.archive;
+
+    // Cache locally without echoing back to hub
+    const cachePayload = { round: state.round, notes: state.notes, archive: state.archive };
+    if (hasChromeStorage) {
+      chrome.storage.local.set({ [storageKey]: cachePayload }).catch(() => {});
+    }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(cachePayload));
+    } catch {
+      // ignore
+    }
+
+    if (event.updatedIds?.length) triggerPulse(event.updatedIds);
+
+    // If user currently has that note open, preserve unsaved text / switch into thread mode seamlessly
+    if (activeNoteId) {
+      const updatedActive = getNote(activeNoteId);
+      if (!updatedActive) {
+        state.activeNoteId = null;
+        hidePopover();
+      } else if (isThreadMode(updatedActive) && !activeWasThread) {
+        popTextEl.value = "";
+      } else if (activeDraft) {
+        popTextEl.value = activeDraft;
+      }
+    }
+
+    state.hidden = false;
+    renderAll();
+
+    if (event.kind === "reply" && event.updatedIds?.length) {
+      const first = getNote(event.updatedIds[0]);
+      flashStatus(first ? `Agent replied · ${noteLabel(first)}` : "Agent replied");
+    } else if (event.kind === "add" && event.updatedIds?.length) {
+      const cnt = event.updatedIds.length;
+      flashStatus(cnt === 1 ? "Agent added a pin" : `Agent added ${cnt} pins`);
+    } else if (event.kind === "resolve") {
+      flashStatus("Agent updated status");
+    }
+  }
+
+  async function syncWithHub(payload, targetIdentity = null) {
+    if (!hasChromeRuntime || isServerBacked) return false;
+    const res = await sendRuntimeMsg({
+      type: "BLOT_HUB_SYNC",
+      payload: {
+        pageKey: targetIdentity?.pageKey || pageKey,
+        url: location.href,
+        title: document.title || "",
+        round: payload.round,
+        notes: payload.notes,
+        archive: payload.archive
+      }
+    });
+    const wasConnected = state.hubConnected;
+    state.hubConnected = Boolean(res?.connected);
+    if (res?.tag) state.hubTag = res.tag;
+    if (wasConnected !== state.hubConnected || res?.tag) {
+      renderDock();
+      if (state.drawerOpen) renderDrawer();
+    }
+    return state.hubConnected;
+  }
+
+  async function pullFromHub() {
+    if (!hasChromeRuntime || isServerBacked) return;
+    const res = await sendRuntimeMsg({ type: "BLOT_HUB_PULL", pageKey });
+    state.hubConnected = Boolean(res?.connected);
+    if (!state.hubConnected) {
+      renderDock();
+      if (state.drawerOpen) renderDrawer();
+      return;
+    }
+    const remote = res.page;
+    if (remote?.tag) state.hubTag = remote.tag;
+
+    if (remote && (remote.notes?.length > 0 || remote.archive?.length > 0)) {
+      const remoteUpdated = Date.parse(remote.updatedAt || "") || 0;
+      const localLatest = state.notes.reduce(
+        (m, n) => Math.max(m, Date.parse(n.updatedAt || "") || 0),
+        0
+      );
+      if (state.notes.length === 0 || remoteUpdated >= localLatest) {
+        const localById = new Map(state.notes.map((n) => [n.id, n]));
+        state.round = Number(remote.round) || state.round;
+        state.notes = (remote.notes || []).map((raw) => {
+          const n = normalizeNote(raw);
+          const local = localById.get(n.id);
+          if (local?.snapshot && !n.snapshot) n.snapshot = local.snapshot;
+          return n;
+        });
+        if (Array.isArray(remote.archive)) state.archive = remote.archive;
+        renderAll();
+        return;
+      }
+    }
+
+    // Register this tab with the hub so it gets its #tag and appears in blot_list_notes
+    await syncWithHub({ round: state.round, notes: state.notes, archive: state.archive });
+    renderAll();
+  }
+
   async function persistNow(override = null) {
     const targetStorageKey = override?.storageKey || storageKey;
     const targetSidecarBase = override?.sidecarBase || sidecarBase;
@@ -1992,16 +2299,22 @@
       return;
     }
 
+    let syncedFolder = false;
     if (state.dirHandle) {
-      const ok = await syncToLinkedFolder(payload, {
+      syncedFolder = await syncToLinkedFolder(payload, {
         sidecarBase: targetSidecarBase,
         pageKey: targetPageKey
       });
-      flashStatus(ok ? "Synced" : "Sync failed");
-      return;
     }
 
-    flashStatus("Saved");
+    const syncedHub = await syncWithHub(payload, { pageKey: targetPageKey });
+    if (syncedHub) {
+      flashStatus("Synced");
+    } else if (state.dirHandle) {
+      flashStatus(syncedFolder ? "Synced" : "Sync failed");
+    } else {
+      flashStatus("Saved");
+    }
   }
 
   window.addEventListener("focus", () => {
@@ -2026,7 +2339,19 @@
     if (!note) return;
     if (state.activeNoteId === noteId) {
       const trimmed = popTextEl.value.trim();
-      if (trimmed) note.text = trimmed;
+      if (trimmed) {
+        if (isThreadMode(note)) {
+          appendHumanThreadReply(note, trimmed);
+          popTextEl.value = "";
+        } else {
+          note.text = trimmed;
+          if (!Array.isArray(note.messages) || note.messages.length === 0) {
+            note.messages = [{ author: note.author || "human", text: trimmed, at: new Date().toISOString() }];
+          } else {
+            note.messages[0].text = trimmed;
+          }
+        }
+      }
     }
     const now = new Date().toISOString();
     note.status = nextStatus;
@@ -2038,6 +2363,21 @@
     }
     scheduleSave();
     renderAll();
+  }
+
+  function appendHumanThreadReply(note, text) {
+    const clean = String(text || "").trim();
+    if (!note || !clean) return false;
+    const now = new Date().toISOString();
+    if (!Array.isArray(note.messages)) note.messages = [];
+    if (note.messages.length === 0 && note.text) {
+      note.messages.push({ author: note.author || "human", text: note.text, at: note.createdAt || now });
+    }
+    note.messages.push({ author: "human", text: clean, at: now });
+    note.status = "open";
+    note.resolvedAt = null;
+    note.updatedAt = now;
+    return true;
   }
 
   function resolveAllAddressed() {
@@ -2111,7 +2451,9 @@
       if (state.activeNoteId) closeNoteEditor();
       setPinMode(false);
       selectedBox.style.display = "none";
+      sendRuntimeMsg({ type: "BLOT_HUB_UNREGISTER" });
     } else {
+      pullFromHub();
       renderAll();
     }
     return state.enabled;
@@ -2125,6 +2467,18 @@
         sendResponse({ enabled: setEnabled(!state.enabled) });
       } else if (msg?.type === "BLOT_STATE") {
         sendResponse({ enabled: state.enabled });
+      } else if (msg?.type === "BLOT_HUB_STATUS") {
+        const nextConnected = Boolean(msg.connected);
+        const changed = state.hubConnected !== nextConnected;
+        state.hubConnected = nextConnected;
+        if (nextConnected && state.enabled) {
+          pullFromHub();
+        } else if (changed) {
+          renderDock();
+          if (state.drawerOpen) renderDrawer();
+        }
+      } else if (msg?.type === "BLOT_HUB_EVENT") {
+        if (state.enabled) applyIncomingHubPage(msg.event);
       }
     });
   }
@@ -2134,6 +2488,7 @@
     const openCount = state.notes.filter((n) => n.status === "open").length;
     const addressedCount = state.notes.filter((n) => n.status === "addressed").length;
     dockCountEl.textContent = String(openCount + addressedCount);
+    dockLiveDot.style.display = state.hubConnected ? "inline-block" : "none";
     dockAddressedDot.style.display = addressedCount > 0 ? "inline-block" : "none";
     btnPin.classList.toggle("active", state.pinMode);
     btnDrawer.classList.toggle("active", state.drawerOpen);
@@ -2141,9 +2496,60 @@
     btnHide.innerHTML = `${state.hidden ? "Show" : "Hide"} <span class="kbd">H</span>`;
   }
 
+  function renderDrawerMenu() {
+    drawerMenuEl.classList.toggle("open", state.menuOpen);
+    if (!state.menuOpen) return;
+    drawerMenuEl.replaceChildren();
+
+    const addItem = (label, onClick, { disabled = false } = {}) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "menu-item";
+      btn.textContent = label;
+      btn.disabled = disabled;
+      btn.addEventListener("click", () => {
+        state.menuOpen = false;
+        drawerMenuEl.classList.remove("open");
+        onClick();
+      });
+      drawerMenuEl.appendChild(btn);
+    };
+    const addSep = () => {
+      const sep = document.createElement("div");
+      sep.className = "menu-sep";
+      drawerMenuEl.appendChild(sep);
+    };
+
+    addItem("Copy as Markdown", copyMarkdown, { disabled: state.notes.length === 0 });
+    addItem("Paste agent replies…", openPasteRepliesBox);
+    addItem(`Download ${sidecarBase}.notes.md`, downloadMarkdown, { disabled: state.notes.length === 0 });
+
+    if (supportsFolderPicker) {
+      addSep();
+      if (state.dirHandle) {
+        addItem(`Sync folder (${state.dirName})`, reloadFromLinkedFolder);
+        addItem("Change linked folder…", linkFolder);
+      } else if (state.pendingDirHandle) {
+        addItem(`Reconnect folder (${state.dirName})`, reconnectFolder);
+        addItem("Change linked folder…", linkFolder);
+      } else {
+        addItem("Link local folder…", linkFolder);
+      }
+    }
+
+    addSep();
+    addItem(`Archive Round ${state.round} & start Round ${state.round + 1}`, archiveAndStartNextRound, {
+      disabled: state.notes.length === 0
+    });
+  }
+
   function renderDrawer() {
     drawer.classList.toggle("open", state.drawerOpen);
-    if (!state.drawerOpen) return;
+    if (!state.drawerOpen) {
+      state.menuOpen = false;
+      drawerMenuEl.classList.remove("open");
+      return;
+    }
 
     const open = state.notes.filter((n) => n.status === "open");
     const addressed = state.notes.filter((n) => n.status === "addressed");
@@ -2152,18 +2558,18 @@
     drawerTitleEl.textContent = `Round ${state.round}`;
     const summaryParts = [];
     if (open.length > 0) summaryParts.push(`${open.length} open`);
-    if (addressed.length > 0) summaryParts.push(`${addressed.length} addressed`);
+    if (addressed.length > 0) summaryParts.push(`${addressed.length} replied`);
     if (resolved.length > 0) summaryParts.push(`${resolved.length} resolved`);
     drawerMetaEl.textContent = summaryParts.join(" · ") || "empty";
 
-    drawerArchiveBtn.disabled = state.notes.length === 0;
-    drawerArchiveBtn.title = `Archive Round ${state.round} & start Round ${state.round + 1}`;
     const activeCount = open.length + addressed.length;
     drawerShareBtn.disabled = activeCount === 0;
     drawerShareBtn.title =
       activeCount > 0
         ? `Copy 1-link share URL (${activeCount} ${activeCount === 1 ? "pin" : "pins"})`
         : "Add a note to share a link";
+
+    renderDrawerMenu();
 
     // Show non-destructive banner when shared pins arrive on a page that already has local notes
     drawerShareBannerEl.innerHTML = "";
@@ -2347,68 +2753,70 @@
       }
     }
 
-    // Footer
-    drawerFootEl.innerHTML = "";
-    const makeDownloadBtn = () => {
-      const btnDl = document.createElement("button");
-      btnDl.type = "button";
-      btnDl.className = "icon-btn";
-      btnDl.innerHTML = ICONS.download;
-      btnDl.title = `Download ${sidecarBase}.notes.md`;
-      btnDl.setAttribute("aria-label", "Download Markdown");
-      btnDl.disabled = state.notes.length === 0;
-      btnDl.addEventListener("click", downloadMarkdown);
-      return btnDl;
-    };
-
+    // Footer: clean live MCP status + clickable #tag (or minimal local status)
+    drawerFootEl.replaceChildren();
     if (isServerBacked) {
       const label = document.createElement("span");
       label.style.cssText = "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;";
       label.textContent = `${targetFile.replace(/\.html$/i, "")}.notes.md`;
       drawerFootEl.appendChild(label);
-      drawerFootEl.appendChild(makeDownloadBtn());
-    } else if (supportsFolderPicker) {
+    } else if (state.hubConnected) {
+      const left = document.createElement("span");
+      left.className = "live-pill";
+      const dot = document.createElement("span");
+      dot.className = "dot-live";
+      left.appendChild(dot);
+      left.appendChild(document.createTextNode("Live with MCP"));
+      drawerFootEl.appendChild(left);
+
+      if (state.hubTag) {
+        const tagBtn = document.createElement("button");
+        tagBtn.type = "button";
+        tagBtn.className = "tag-pill";
+        tagBtn.textContent = `#${state.hubTag}`;
+        tagBtn.title = "Click to copy short prompt for your AI agent";
+        tagBtn.addEventListener("click", () => {
+          const prompt = `Check my Blot notes for #${state.hubTag}`;
+          navigator.clipboard?.writeText(prompt).then(
+            () => flashStatus(`Copied #${state.hubTag}`),
+            () => flashStatus(`#${state.hubTag}`)
+          );
+        });
+        drawerFootEl.appendChild(tagBtn);
+      }
+    } else if (state.dirHandle || state.pendingDirHandle) {
       const label = document.createElement("span");
       label.style.cssText = "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;";
       label.textContent = state.dirHandle
-        ? `${state.dirName}/${sidecarBase}.notes.md`
-        : state.pendingDirHandle
-          ? `Folder: ${state.dirName}`
-          : "Saved locally in browser";
+        ? `Folder: ${state.dirName}`
+        : `Folder paused: ${state.dirName}`;
       drawerFootEl.appendChild(label);
-
-      const actions = document.createElement("div");
-      actions.style.cssText = "display:flex; gap:4px; align-items:center; flex-shrink:0;";
-      actions.appendChild(makeDownloadBtn());
-      if (state.dirHandle) {
-        const btnReload = document.createElement("button");
-        btnReload.type = "button";
-        btnReload.className = "text-btn";
-        btnReload.textContent = "Sync";
-        btnReload.title = "Reload agent replies from linked folder";
-        btnReload.addEventListener("click", reloadFromLinkedFolder);
-        actions.appendChild(btnReload);
-      } else if (state.pendingDirHandle) {
+      if (state.pendingDirHandle) {
         const btnReconnect = document.createElement("button");
         btnReconnect.type = "button";
         btnReconnect.className = "text-btn resolve";
-        btnReconnect.textContent = `Reconnect`;
-        btnReconnect.title = `Reconnect ${state.dirName} without picking again`;
+        btnReconnect.textContent = "Reconnect";
         btnReconnect.addEventListener("click", reconnectFolder);
-        actions.appendChild(btnReconnect);
+        drawerFootEl.appendChild(btnReconnect);
       }
-      const btnLink = document.createElement("button");
-      btnLink.type = "button";
-      btnLink.className = "text-btn";
-      btnLink.innerHTML = `${ICONS.folder}<span>${state.dirHandle || state.pendingDirHandle ? "Change" : "Link folder"}</span>`;
-      btnLink.addEventListener("click", linkFolder);
-      actions.appendChild(btnLink);
-      drawerFootEl.appendChild(actions);
     } else {
       const label = document.createElement("span");
-      label.textContent = "Saved locally in browser";
+      label.textContent = "Local only";
       drawerFootEl.appendChild(label);
-      drawerFootEl.appendChild(makeDownloadBtn());
+
+      const btnMcp = document.createElement("button");
+      btnMcp.type = "button";
+      btnMcp.className = "text-btn";
+      btnMcp.textContent = "Connect MCP";
+      btnMcp.title = "Copy Blot MCP server setup command";
+      btnMcp.addEventListener("click", () => {
+        const cmd = `npx -y github:cushmachine/blot mcp`;
+        navigator.clipboard?.writeText(cmd).then(
+          () => flashStatus("Copied MCP command"),
+          () => flashStatus("Run: blot mcp")
+        );
+      });
+      drawerFootEl.appendChild(btnMcp);
     }
   }
 
@@ -2431,7 +2839,8 @@
       const el = document.createElement("button");
       el.type = "button";
       const badgeCls = noteBadgeClass(n);
-      el.className = `bubble ${badgeCls} ${state.activeNoteId === n.id ? "active" : ""}`;
+      const pulseCls = state.pulsingIds.has(n.id) ? " pulse" : "";
+      el.className = `bubble ${badgeCls} ${state.activeNoteId === n.id ? "active" : ""}${pulseCls}`;
       el.textContent = noteLabel(n);
       el.dataset.noteId = n.id;
       el.style.left = `${pos.x}px`;
@@ -2444,6 +2853,40 @@
 
     positionPopover();
     showSelectedHighlightForNote(getNote(state.activeNoteId || state.hoveredNoteId));
+  }
+
+  function renderPopoverThread(note) {
+    popThreadEl.replaceChildren();
+    if (!isThreadMode(note)) {
+      popThreadEl.style.display = "none";
+      return;
+    }
+    const msgs =
+      Array.isArray(note.messages) && note.messages.length > 0
+        ? note.messages
+        : [
+            ...(note.text ? [{ author: note.author || "human", text: note.text }] : []),
+            ...(note.reply ? [{ author: "agent", text: note.reply }] : [])
+          ];
+    if (msgs.length === 0) {
+      popThreadEl.style.display = "none";
+      return;
+    }
+    popThreadEl.style.display = "flex";
+    for (const m of msgs) {
+      const box = document.createElement("div");
+      const isAgent = m.author === "agent";
+      box.className = `thread-msg ${isAgent ? "agent" : "human"}`;
+      const who = document.createElement("div");
+      who.className = "thread-who";
+      who.textContent = isAgent ? "Agent" : "You";
+      const body = document.createElement("div");
+      body.textContent = m.text;
+      box.appendChild(who);
+      box.appendChild(body);
+      popThreadEl.appendChild(box);
+    }
+    popThreadEl.scrollTop = popThreadEl.scrollHeight;
   }
 
   function positionPopover() {
@@ -2477,21 +2920,25 @@
       popThumbWrapEl.style.display = "none";
     }
 
-    popAnchorEl.textContent = note.anchor?.selector || note.anchor?.text || note.anchor?.tag || "";
+    renderPopoverThread(note);
+    const inThread = isThreadMode(note);
+    popTextEl.placeholder = inThread
+      ? "Reply to agent... (Enter to send)"
+      : "Add a note... (Enter to save)";
+
+    popAnchorEl.textContent = formatAnchorLabel(note);
     popAnchorEl.title = note.anchor?.selector || "";
 
-    if (note.reply && note.reply.trim()) {
-      popReplyBox.style.display = "block";
-      popReplyText.textContent = note.reply;
-    } else {
-      popReplyBox.style.display = "none";
-    }
+    const hasSavedContent = Boolean((note.text && note.text.trim()) || (note.reply && note.reply.trim()));
+    const isResolved = note.status === "resolved";
+    popResolveBtn.style.display = !isResolved && hasSavedContent ? "inline-flex" : "none";
+    popResolveBtn.className = note.status === "addressed" ? "text-btn resolve" : "text-btn";
+    popReopenBtn.style.display = isResolved ? "inline-flex" : "none";
+    popDoneBtn.style.display = isResolved ? "none" : "inline-flex";
+    popDoneBtn.textContent = inThread ? (popTextEl.value.trim() ? "Send" : "Done") : "Done";
 
-    popResolveBtn.style.display = note.status === "resolved" ? "none" : "inline-flex";
-    popReopenBtn.style.display = note.status === "open" ? "none" : "inline-flex";
-
-    const popW = 300;
-    const popH = popover.offsetHeight || 180;
+    const popW = 308;
+    const popH = popover.offsetHeight || 190;
     let left;
     let top;
     if (pos.visible) {
@@ -2518,7 +2965,7 @@
     if (!note) return;
     state.activeNoteId = noteId;
     tooltip.style.display = "none";
-    popTextEl.value = note.text || "";
+    popTextEl.value = isThreadMode(note) ? "" : note.text || "";
     renderPins();
     if (focus) {
       setTimeout(() => {
@@ -2534,19 +2981,33 @@
     selectedBox.style.display = "none";
   }
 
-  function closeNoteEditor() {
+  function closeNoteEditor({ submitThreadReply = true } = {}) {
     if (!state.activeNoteId) return;
     const note = getNote(state.activeNoteId);
     if (note) {
       const trimmed = popTextEl.value.trim();
-      if (!trimmed && !note.reply) {
-        state.notes = state.notes.filter((n) => n.id !== note.id);
+      if (isThreadMode(note)) {
+        if (submitThreadReply && trimmed) {
+          appendHumanThreadReply(note, trimmed);
+          scheduleSave();
+        }
       } else {
-        note.text = trimmed;
-        note.updatedAt = new Date().toISOString();
+        if (!trimmed && !note.reply) {
+          state.notes = state.notes.filter((n) => n.id !== note.id);
+        } else {
+          const now = new Date().toISOString();
+          note.text = trimmed;
+          note.updatedAt = now;
+          if (!Array.isArray(note.messages) || note.messages.length === 0) {
+            note.messages = [{ author: note.author || "human", text: trimmed, at: now }];
+          } else {
+            note.messages[0].text = trimmed;
+          }
+        }
+        scheduleSave();
       }
-      scheduleSave();
     }
+    popTextEl.value = "";
     state.activeNoteId = null;
     hidePopover();
     renderAll();
@@ -2692,13 +3153,16 @@
       const activeNote = getNote(state.activeNoteId);
       if (activeNote) {
         const trimmed = popTextEl.value.trim();
-        if (!trimmed && !activeNote.reply) {
+        if (isThreadMode(activeNote)) {
+          if (trimmed) appendHumanThreadReply(activeNote, trimmed);
+        } else if (!trimmed && !activeNote.reply) {
           state.notes = state.notes.filter((n) => n.id !== activeNote.id);
         } else {
           activeNote.text = trimmed;
           activeNote.updatedAt = new Date().toISOString();
         }
       }
+      popTextEl.value = "";
       state.activeNoteId = null;
       hidePopover();
     }
@@ -2741,6 +3205,10 @@
             renderAll();
           }
         }
+      })
+      .then(() => {
+        if (seq !== routeSwitchSeq) return;
+        return pullFromHub();
       })
       .then(() => {
         if (seq !== routeSwitchSeq) return;
@@ -3027,9 +3495,37 @@
   function syncActiveNoteText() {
     const note = getNote(state.activeNoteId);
     if (!note) return;
+    if (isThreadMode(note)) {
+      popDoneBtn.textContent = popTextEl.value.trim() ? "Send" : "Done";
+      return;
+    }
+    const now = new Date().toISOString();
     note.text = popTextEl.value;
-    note.updatedAt = new Date().toISOString();
+    if (!Array.isArray(note.messages) || note.messages.length === 0) {
+      note.messages = [{ author: note.author || "human", text: popTextEl.value.trim(), at: now }];
+    } else {
+      note.messages[0].text = popTextEl.value.trim();
+    }
+    note.updatedAt = now;
     scheduleSave();
+  }
+
+  function submitActiveNote() {
+    const note = getNote(state.activeNoteId);
+    if (!note) return;
+    if (isThreadMode(note)) {
+      const trimmed = popTextEl.value.trim();
+      if (trimmed) {
+        appendHumanThreadReply(note, trimmed);
+        popTextEl.value = "";
+        scheduleSave();
+        renderAll();
+        return;
+      }
+      closeNoteEditor({ submitThreadReply: false });
+      return;
+    }
+    closeNoteEditor();
   }
 
   popTextEl.addEventListener("input", syncActiveNoteText);
@@ -3041,13 +3537,14 @@
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      closeNoteEditor();
+      submitActiveNote();
     } else if (e.key === "Escape") {
       e.preventDefault();
       closeNoteEditor();
     }
   });
 
+  popDoneBtn.addEventListener("click", () => submitActiveNote());
   popCloseBtn.addEventListener("click", () => closeNoteEditor());
   popResolveBtn.addEventListener("click", () => {
     if (state.activeNoteId) setNoteStatus(state.activeNoteId, "resolved");
@@ -3099,16 +3596,9 @@
     flashStatus("Downloaded");
   }
 
-  const drawerCopyBtn = shadow.getElementById("drawerCopy");
   function copyMarkdown() {
     navigator.clipboard?.writeText(buildMarkdown()).then(
-      () => {
-        flashStatus("Copied");
-        drawerCopyBtn.innerHTML = ICONS.check;
-        setTimeout(() => {
-          drawerCopyBtn.innerHTML = ICONS.copy;
-        }, 1400);
-      },
+      () => flashStatus("Copied Markdown"),
       () => flashStatus("Copy blocked")
     );
   }
@@ -3275,10 +3765,13 @@
       const link = await buildShareLink();
       await navigator.clipboard.writeText(link);
       flashStatus(isPublicPageUrl(location.href) ? "Link copied" : "Link copied (preview)");
-      setSvgIcon(drawerShareBtn, ICONS.check);
-      setTimeout(() => {
-        setSvgIcon(drawerShareBtn, ICONS.share);
-      }, 1400);
+      const labelSpan = drawerShareBtn.querySelector("span");
+      if (labelSpan) {
+        labelSpan.textContent = "Copied";
+        setTimeout(() => {
+          labelSpan.textContent = "Share";
+        }, 1400);
+      }
     } catch {
       flashStatus("Share copy failed");
     }
@@ -3343,17 +3836,7 @@
     }
   }
 
-  drawerCopyBtn.addEventListener("click", copyMarkdown);
-  drawerShareBtn.addEventListener("click", copyShareLink);
-  drawerArchiveBtn.addEventListener("click", archiveAndStartNextRound);
-  shadow.getElementById("drawerClose").addEventListener("click", () => {
-    state.drawerOpen = false;
-    state.showPasteBox = false;
-    renderAll();
-  });
-
-  // Paste agent replies (tries clipboard first; falls back to inline paste box)
-  shadow.getElementById("drawerPaste").addEventListener("click", async () => {
+  async function openPasteRepliesBox() {
     if (state.showPasteBox) {
       state.showPasteBox = false;
       renderDrawer();
@@ -3374,6 +3857,25 @@
     state.showPasteBox = true;
     renderDrawer();
     setTimeout(() => pasteInputEl.focus(), 0);
+  }
+
+  drawerShareBtn.addEventListener("click", copyShareLink);
+  drawerMoreBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.menuOpen = !state.menuOpen;
+    renderDrawerMenu();
+  });
+  drawer.addEventListener("click", (e) => {
+    if (state.menuOpen && !drawerMenuEl.contains(e.target) && e.target !== drawerMoreBtn) {
+      state.menuOpen = false;
+      drawerMenuEl.classList.remove("open");
+    }
+  });
+  shadow.getElementById("drawerClose").addEventListener("click", () => {
+    state.drawerOpen = false;
+    state.menuOpen = false;
+    state.showPasteBox = false;
+    renderAll();
   });
 
   shadow.getElementById("pasteCancel").addEventListener("click", () => {
@@ -3434,6 +3936,7 @@
 
   loadPreset();
   loadNotes()
+    .then(() => pullFromHub())
     .then(() => restorePersistedFolder())
     .then(() => checkPendingShare());
 })();

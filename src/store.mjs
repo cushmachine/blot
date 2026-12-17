@@ -149,12 +149,50 @@ export function normalizeNote(n) {
     ? n.status
     : "open";
   const author = n?.author === "agent" ? "agent" : "human";
+  let messages = [];
+  if (Array.isArray(n?.messages) && n.messages.length > 0) {
+    messages = n.messages
+      .filter((m) => m && typeof m.text === "string" && m.text.trim())
+      .map((m) => ({
+        author: m.author === "agent" ? "agent" : "human",
+        text: m.text.trim(),
+        at: m.at || n?.updatedAt || n?.createdAt || null
+      }));
+  } else {
+    if (typeof n?.text === "string" && n.text.trim()) {
+      messages.push({
+        author,
+        text: n.text.trim(),
+        at: n?.createdAt || n?.updatedAt || null
+      });
+    }
+    if (typeof n?.reply === "string" && n.reply.trim()) {
+      messages.push({
+        author: "agent",
+        text: n.reply.trim(),
+        at: n?.repliedAt || n?.updatedAt || null
+      });
+    }
+  }
+  const latestAgentMsg = [...messages].reverse().find((m) => m.author === "agent");
+  const text =
+    typeof n?.text === "string" && n.text.trim()
+      ? n.text
+      : messages[0]?.text || "";
+  const reply = latestAgentMsg
+    ? latestAgentMsg.text
+    : typeof n?.reply === "string"
+      ? n.reply
+      : "";
+
   return {
     ...n,
     author,
     status,
-    reply: typeof n?.reply === "string" ? n.reply : "",
-    repliedAt: n?.repliedAt || null,
+    text,
+    reply,
+    messages,
+    repliedAt: n?.repliedAt || latestAgentMsg?.at || null,
     resolvedAt: n?.resolvedAt || null
   };
 }
@@ -210,7 +248,13 @@ function formatNoteBlock(n, lines) {
     lines.push(`> ${bl}`);
   }
   lines.push("");
-  if (n.reply && n.reply.trim()) {
+  if (Array.isArray(n.messages) && n.messages.length > 2) {
+    for (let i = 1; i < n.messages.length; i += 1) {
+      const m = n.messages[i];
+      const who = m.author === "agent" ? "Agent" : "User";
+      lines.push(`- **${who}**: ${String(m.text || "").replace(/\s+/g, " ").trim()}`);
+    }
+  } else if (n.reply && n.reply.trim()) {
     lines.push(`- **Agent reply**: ${n.reply.replace(/\s+/g, " ").trim()}`);
   }
   if (n.ephemeral) {
@@ -241,6 +285,8 @@ function formatNoteBlock(n, lines) {
   }
   if (n.snapshotFile) {
     lines.push(`- **Snapshot**: ![${prefix}${n.num} snapshot](./${n.snapshotFile})`);
+  } else if (n.snapshotPath) {
+    lines.push(`- **Snapshot**: \`${n.snapshotPath}\``);
   }
   if (n.updatedAt) {
     lines.push(`- **Updated**: ${n.updatedAt}`);
