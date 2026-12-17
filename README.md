@@ -28,22 +28,32 @@ Drop high-contrast Acid Lime notes directly onto any webpage, dev server (`local
 4. *(Optional, for `file://` HTML files)*: Click **Details** → enable **Allow access to file URLs**.
 5. Pin the Acid Lime **C** icon to your toolbar (or press **`Option+Shift+C`** / **`Alt+Shift+C`**, customizable at `chrome://extensions/shortcuts`).
 
-## MCP Server (`blot mcp`)
+## Connect Your AI Agent (One-Time MCP Setup)
 
-Requires Node.js 22+ (zero `npm install`):
+Requires Node.js 22+ — **no `git clone` and no separate server to run.** Starting `blot mcp` automatically hosts the local Chrome bridge (`127.0.0.1:4319`) shared across all your parallel agent threads:
+
+```bash
+# Claude Code
+claude mcp add blot -- npx -y github:cushmachine/blot mcp
+
+# Codex
+codex mcp add blot -- npx -y github:cushmachine/blot mcp
+```
+
+Or add directly to Cursor / Antigravity / Windsurf / Claude Desktop (`mcp.json` / `mcp_config.json`):
 
 ```json
 {
   "mcpServers": {
     "blot": {
-      "command": "node",
-      "args": ["/path/to/blot/bin/blot.mjs", "mcp"]
+      "command": "npx",
+      "args": ["-y", "github:cushmachine/blot", "mcp"]
     }
   }
 }
 ```
 
-Blot automatically discovers `*.notes.json` sidecars across the host's workspace `cwd` or MCP `roots/list` (or pass `--dir <path>`), skipping `node_modules`, `.git`, `dist`, and `build`.
+Once connected, Blot's drawer flips to **`● Live with MCP`** with a clickable **`#tag`** (e.g. `#billing`) for disambiguating parallel browser tabs. Blot also discovers `*.notes.json` sidecars across the workspace `cwd` or MCP `roots/list` (or `--dir <path>`), skipping `node_modules`, `.git`, `dist`, and `build`.
 
 | Tool | Purpose |
 | --- | --- |

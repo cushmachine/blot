@@ -140,6 +140,8 @@
     showResolved: false,
     showArchive: false,
     showPasteBox: false,
+    showMcpSetup: false,
+    mcpTab: "agent",
     activeNoteId: null,
     hoveredNoteId: null,
     dirHandle: null,
@@ -798,6 +800,90 @@
       outline: none;
     }
 
+    .mcp-setup {
+      padding: 10px 11px;
+      border-bottom: 1px solid var(--border);
+      background: #f8fafc;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .mcp-setup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .mcp-setup-title {
+      font: 600 12px/1.2 var(--font-ui);
+      color: var(--ink);
+    }
+
+    .mcp-setup-desc {
+      font: 400 11.5px/1.4 var(--font-ui);
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    .mcp-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .mcp-tab {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font: 500 11px/1 var(--font-ui);
+      height: 23px;
+      padding: 0 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .mcp-tab:hover { color: var(--ink); border-color: #b8c2d2; }
+    .mcp-tab.active { background: #181e29; border-color: #181e29; color: #ffffff; }
+
+    .mcp-code {
+      margin: 0;
+      padding: 7px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font: 400 11px/1.42 var(--font-mono);
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: all;
+      max-height: 112px;
+      overflow-y: auto;
+    }
+
+    .mcp-setup-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mcp-wait {
+      font: 400 11px/1.2 var(--font-ui);
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot-wait {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #f59e0b;
+      display: inline-block;
+    }
+
     .drawer-body {
       overflow-y: auto;
       padding: 8px;
@@ -987,6 +1073,7 @@
         <button type="button" class="text-btn resolve" id="pasteApply">Apply Replies</button>
       </div>
     </div>
+    <div class="mcp-setup" id="mcpSetup"></div>
     <div class="drawer-body" id="drawerBody"></div>
     <div class="drawer-foot" id="drawerFoot"></div>
   `;
@@ -1036,6 +1123,7 @@
   const drawerFootEl = shadow.getElementById("drawerFoot");
   const pasteBoxEl = shadow.getElementById("pasteBox");
   const pasteInputEl = shadow.getElementById("pasteInput");
+  const mcpSetupEl = shadow.getElementById("mcpSetup");
 
   // --- Helpers ---
   function normalizeNote(n) {
@@ -2194,6 +2282,10 @@
     const wasConnected = state.hubConnected;
     state.hubConnected = Boolean(res?.connected);
     if (res?.tag) state.hubTag = res.tag;
+    if (state.hubConnected && state.showMcpSetup) {
+      state.showMcpSetup = false;
+      flashStatus("Connected to MCP");
+    }
     if (wasConnected !== state.hubConnected || res?.tag) {
       renderDock();
       if (state.drawerOpen) renderDrawer();
@@ -2209,6 +2301,10 @@
       renderDock();
       if (state.drawerOpen) renderDrawer();
       return;
+    }
+    if (state.showMcpSetup) {
+      state.showMcpSetup = false;
+      flashStatus("Connected to MCP");
     }
     const remote = res.page;
     if (remote?.tag) state.hubTag = remote.tag;
@@ -2543,6 +2639,148 @@
     });
   }
 
+  const MCP_SETUP_OPTIONS = [
+    {
+      id: "agent",
+      label: "Ask agent",
+      hint: "Paste into any AI chat (T3 Code, Cursor, Claude, Antigravity) to auto-configure.",
+      snippet:
+        'Add the Blot MCP server (command: "npx", args: ["-y", "github:cushmachine/blot", "mcp"]) to my MCP config so you can read and reply to my live Chrome page notes.'
+    },
+    {
+      id: "claude",
+      label: "Claude Code",
+      hint: "Run once in your terminal, then start a new Claude session.",
+      snippet: "claude mcp add blot -- npx -y github:cushmachine/blot mcp"
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      hint: "Run once in your terminal, then start a new Codex session.",
+      snippet: "codex mcp add blot -- npx -y github:cushmachine/blot mcp"
+    },
+    {
+      id: "json",
+      label: "JSON",
+      hint: "Add to your MCP config file (mcp.json / mcp_config.json).",
+      snippet: JSON.stringify(
+        {
+          mcpServers: {
+            blot: {
+              command: "npx",
+              args: ["-y", "github:cushmachine/blot", "mcp"]
+            }
+          }
+        },
+        null,
+        2
+      )
+    }
+  ];
+
+  function renderMcpSetupCard() {
+    if (!state.showMcpSetup || state.hubConnected || isServerBacked) {
+      mcpSetupEl.style.display = "none";
+      return;
+    }
+    mcpSetupEl.style.display = "flex";
+    mcpSetupEl.replaceChildren();
+
+    const head = document.createElement("div");
+    head.className = "mcp-setup-head";
+    const title = document.createElement("span");
+    title.className = "mcp-setup-title";
+    title.textContent = "Connect your AI agent (one-time)";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "icon-btn";
+    setSvgIcon(closeBtn, ICONS.close);
+    closeBtn.title = "Close setup";
+    closeBtn.addEventListener("click", () => {
+      state.showMcpSetup = false;
+      renderDrawer();
+    });
+    head.appendChild(title);
+    head.appendChild(closeBtn);
+    mcpSetupEl.appendChild(head);
+
+    const desc = document.createElement("p");
+    desc.className = "mcp-setup-desc";
+    desc.textContent = "Once connected, your agent reads pins and replies live on this page (requires Node 22+).";
+    mcpSetupEl.appendChild(desc);
+
+    const tabs = document.createElement("div");
+    tabs.className = "mcp-tabs";
+    const activeOpt = MCP_SETUP_OPTIONS.find((o) => o.id === state.mcpTab) || MCP_SETUP_OPTIONS[0];
+    for (const opt of MCP_SETUP_OPTIONS) {
+      const t = document.createElement("button");
+      t.type = "button";
+      t.className = `mcp-tab${opt.id === activeOpt.id ? " active" : ""}`;
+      t.textContent = opt.label;
+      t.addEventListener("click", () => {
+        state.mcpTab = opt.id;
+        renderMcpSetupCard();
+      });
+      tabs.appendChild(t);
+    }
+    mcpSetupEl.appendChild(tabs);
+
+    const hint = document.createElement("p");
+    hint.className = "mcp-setup-desc";
+    hint.textContent = activeOpt.hint;
+    mcpSetupEl.appendChild(hint);
+
+    const pre = document.createElement("pre");
+    pre.className = "mcp-code";
+    pre.textContent = activeOpt.snippet;
+    mcpSetupEl.appendChild(pre);
+
+    const foot = document.createElement("div");
+    foot.className = "mcp-setup-foot";
+
+    const wait = document.createElement("span");
+    wait.className = "mcp-wait";
+    const dot = document.createElement("span");
+    dot.className = "dot-wait";
+    wait.appendChild(dot);
+    wait.appendChild(document.createTextNode("Waiting for MCP…"));
+    foot.appendChild(wait);
+
+    const rightBtns = document.createElement("div");
+    rightBtns.style.cssText = "display:inline-flex; gap:5px;";
+
+    const checkBtn = document.createElement("button");
+    checkBtn.type = "button";
+    checkBtn.className = "text-btn";
+    checkBtn.textContent = "Check";
+    checkBtn.addEventListener("click", async () => {
+      await pullFromHub();
+      if (!state.hubConnected) flashStatus("Not running yet");
+    });
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "text-btn primary";
+    copyBtn.textContent = activeOpt.id === "agent" ? "Copy prompt" : "Copy";
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(activeOpt.snippet).then(
+        () => {
+          copyBtn.textContent = "Copied";
+          flashStatus("Copied setup");
+          setTimeout(() => {
+            copyBtn.textContent = activeOpt.id === "agent" ? "Copy prompt" : "Copy";
+          }, 1400);
+        },
+        () => flashStatus("Copy blocked")
+      );
+    });
+
+    rightBtns.appendChild(checkBtn);
+    rightBtns.appendChild(copyBtn);
+    foot.appendChild(rightBtns);
+    mcpSetupEl.appendChild(foot);
+  }
+
   function renderDrawer() {
     drawer.classList.toggle("open", state.drawerOpen);
     if (!state.drawerOpen) {
@@ -2640,6 +2878,7 @@
     }
 
     pasteBoxEl.style.display = state.showPasteBox ? "flex" : "none";
+    renderMcpSetupCard();
 
     const ordered = [...open, ...addressed, ...(state.showResolved ? resolved : [])];
 
@@ -2806,15 +3045,13 @@
 
       const btnMcp = document.createElement("button");
       btnMcp.type = "button";
-      btnMcp.className = "text-btn";
-      btnMcp.textContent = "Connect MCP";
-      btnMcp.title = "Copy Blot MCP server setup command";
+      btnMcp.className = state.showMcpSetup ? "text-btn primary" : "text-btn";
+      btnMcp.textContent = state.showMcpSetup ? "Hide setup" : "Connect MCP";
+      btnMcp.title = "Connect your AI coding agent for live two-way sync";
       btnMcp.addEventListener("click", () => {
-        const cmd = `npx -y github:cushmachine/blot mcp`;
-        navigator.clipboard?.writeText(cmd).then(
-          () => flashStatus("Copied MCP command"),
-          () => flashStatus("Run: blot mcp")
-        );
+        state.showMcpSetup = !state.showMcpSetup;
+        if (state.showMcpSetup) state.showPasteBox = false;
+        renderDrawer();
       });
       drawerFootEl.appendChild(btnMcp);
     }
